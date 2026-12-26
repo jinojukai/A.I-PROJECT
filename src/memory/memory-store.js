@@ -1,5 +1,5 @@
 import { chmod, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -82,6 +82,104 @@ export class MemoryStore {
     this.#keyPath = resolve(keyFilePath ?? `${this.#filePath}.key`);
     if (this.#keyPath === this.#filePath || this.#keyPath === this.#lockPath) {
       throw new TypeError("keyFilePath must be different from the memory and lock file paths");
+    }
+  }
+
+  /**
+   * Create an integrity-checked backup of the encrypted log.
+   * The matching .key file is deliberately never included; back it up
+   * separately through a trusted secret-storage process.
+   */
+  async createBackup(backupPath) {
+    await this.#load();
+    nonEmptyString(backupPath, "backupPath", 4096);
+    const destination = resolve(backupPath);
+    if ([this.#filePath, this.#keyPath, this.#lockPath].includes(destination)) {
+      throw new TypeError("backupPath must be different from memory, key, and lock paths");
+    }
+
+    return this.#withFileLock(async () => {
+      await this.#reload();
+      let data;
+      try {
+        data = await readFile(this.#filePath);
+      } catch (error) {
+        if (error.code === "ENOENT") data = Buffer.alloc(0);
+        else throw error;
+      }
+      const payload = {
+        format: "AURA-MEMORY-BACKUP",
+        version: 1,
+        createdAt: new Date().toISOString(),
+        sha256: createHash("sha256").update(data).digest("hex"),
+        data: data.toString("base64")
+      };
+      await mkdir(dirname(destination), { recursive: true });
+      const temporaryPath = destination + "." + randomUUID() + ".tmp";
+      let handle;
+      try {
+        handle = await open(temporaryPath, "wx", 0o600);
+        await handle.writeFile(JSON.stringify(payload) + "\\n", "utf8");
+        await handle.sync();
+        await handle.close();
+        handle = undefined;
+        await rename(temporaryPath, destination);
+        if (process.platform !== "win32") await chmod(destination, 0o600);
+      } catch (error) {
+        await handle?.close().catch(() => {});
+        await unlink(temporaryPath).catch(() => {});
+        throw error;
+      }
+      return { backupPath: destination, bytes: data.length, sha256: payload.sha256 };
+    });
+  }
+
+  /**
+   * Restore into a new memory path only. The original matching key must
+   * already be available at keyFilePath; backups never contain key material.
+   */
+  static async restoreBackup({ backupPath, filePath, keyFilePath } = {}) {
+    nonEmptyString(backupPath, "backupPath", 4096);
+    nonEmptyString(filePath, "filePath", 4096);
+    const source = resolve(backupPath);
+    const destination = resolve(filePath);
+    const keyPath = resolve(keyFilePath ?? destination + ".key");
+    if (source === destination || source === keyPath || destination === keyPath
+      || destination + ".lock" === keyPath) {
+      throw new TypeError("Backup, memory, and key paths must be different");
+    }
+
+    const backup = JSON.parse(await readFile(source, "utf8"));
+    if (!backup || backup.format !== "AURA-MEMORY-BACKUP" || backup.version !== 1
+      || typeof backup.data !== "string" || typeof backup.sha256 !== "string"
+      || !isCanonicalTimestamp(backup.createdAt)) {
+      throw new Error("Unsupported or malformed AURA memory backup");
+    }
+    const data = Buffer.from(backup.data, "base64");
+    if (data.toString("base64") !== backup.data
+      || createHash("sha256").update(data).digest("hex") !== backup.sha256) {
+      throw new Error("AURA memory backup checksum verification failed");
+    }
+    const key = await readFile(keyPath);
+    if (key.length !== 32) throw new Error("The matching 32-byte memory key is required");
+
+    await mkdir(dirname(destination), { recursive: true });
+    let handle;
+    try {
+      handle = await open(destination, "wx", 0o600);
+      await handle.writeFile(data);
+      await handle.sync();
+      await handle.close();
+      handle = undefined;
+      if (process.platform !== "win32") await chmod(destination, 0o600);
+      const restored = new MemoryStore({ filePath: destination, keyFilePath: keyPath });
+      await restored.list({ limit: 1 });
+      return { filePath: destination, bytes: data.length, sha256: backup.sha256 };
+    } catch (error) {
+      await handle?.close().catch(() => {});
+      await unlink(destination).catch(() => {});
+      await unlink(destination + ".lock").catch(() => {});
+      throw error;
     }
   }
 
