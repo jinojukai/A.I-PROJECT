@@ -60,16 +60,17 @@ export class MemoryStore {
 
   async remember(input) {
     await this.#load();
-    validateRecord(input);
+    const candidate = copy(input);
+    validateRecord(candidate);
     return this.#serialize(async () => {
       const now = new Date().toISOString();
       const record = {
         id: randomUUID(),
-        kind: input.kind,
-        content: input.content.trim(),
-        source: input.source.trim(),
-        confidence: input.confidence ?? 0.7,
-        tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()))],
+        kind: candidate.kind,
+        content: candidate.content.trim(),
+        source: candidate.source.trim(),
+        confidence: candidate.confidence ?? 0.7,
+        tags: [...new Set((candidate.tags ?? []).map((tag) => tag.trim()))],
         createdAt: now,
         updatedAt: now,
         revision: 1
@@ -86,8 +87,9 @@ export class MemoryStore {
       throw new TypeError("patch must be an object");
     }
 
+    const candidatePatch = copy(patch);
     const allowed = new Set(["kind", "content", "source", "confidence", "tags"]);
-    for (const key of Object.keys(patch)) {
+    for (const key of Object.keys(candidatePatch)) {
       if (!allowed.has(key)) throw new TypeError(`Cannot revise field: ${key}`);
     }
 
@@ -97,14 +99,14 @@ export class MemoryStore {
 
       const next = {
         ...current,
-        ...patch,
-        content: patch.content === undefined ? current.content
-          : typeof patch.content === "string" ? patch.content.trim() : patch.content,
-        source: patch.source === undefined ? current.source
-          : typeof patch.source === "string" ? patch.source.trim() : patch.source,
-        tags: patch.tags === undefined ? [...current.tags]
-          : Array.isArray(patch.tags) ? [...new Set(patch.tags.map((tag) => typeof tag === "string" ? tag.trim() : tag))]
-            : patch.tags,
+        ...candidatePatch,
+        content: candidatePatch.content === undefined ? current.content
+          : typeof candidatePatch.content === "string" ? candidatePatch.content.trim() : candidatePatch.content,
+        source: candidatePatch.source === undefined ? current.source
+          : typeof candidatePatch.source === "string" ? candidatePatch.source.trim() : candidatePatch.source,
+        tags: candidatePatch.tags === undefined ? [...current.tags]
+          : Array.isArray(candidatePatch.tags) ? [...new Set(candidatePatch.tags.map((tag) => typeof tag === "string" ? tag.trim() : tag))]
+            : candidatePatch.tags,
         updatedAt: new Date().toISOString(),
         revision: current.revision + 1
       };
@@ -144,7 +146,7 @@ export class MemoryStore {
     await this.#load();
     nonEmptyString(query, "query", 500);
     this.#validateFilter(kind, limit);
-    const terms = [...new Set(query.toLocaleLowerCase().match(/[\\p{L}\\p{N}_-]+/gu) ?? [])];
+    const terms = [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? [])];
     if (terms.length === 0) return [];
 
     return [...this.#records.values()]
@@ -173,7 +175,7 @@ export class MemoryStore {
           throw error;
         }
 
-        const lines = contents.split("\\n");
+        const lines = contents.split("\n");
         for (let index = 0; index < lines.length; index += 1) {
           const line = lines[index].trim();
           if (!line) continue;
@@ -245,11 +247,9 @@ export class MemoryStore {
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
-    await appendFile(this.#filePath, `${JSON.stringify(event)}\\n`, {
+    await appendFile(this.#filePath, `${JSON.stringify(event)}\n`, {
       encoding: "utf8", mode: 0o600
     });
-    // appendFile's mode only applies on creation; enforce it for existing files too.
-    await chmod(this.#filePath, 0o600);
     this.#apply(event, "new");
   }
 
