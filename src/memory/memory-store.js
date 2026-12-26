@@ -349,14 +349,14 @@ export class MemoryStore {
 
   async #append(event) {
     await mkdir(dirname(this.#filePath), { recursive: true });
-    await appendFile(this.#filePath, `${JSON.stringify(event)}\n`, {
-      encoding: "utf8", mode: 0o600
-    });
     try {
       await chmod(this.#filePath, 0o600);
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
+    await appendFile(this.#filePath, `${JSON.stringify(event)}\n`, {
+      encoding: "utf8", mode: 0o600
+    });
     this.#apply(event, "new");
   }
 
