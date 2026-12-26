@@ -119,7 +119,7 @@ export class MemoryStore {
       let handle;
       try {
         handle = await open(temporaryPath, "wx", 0o600);
-        await handle.writeFile(JSON.stringify(payload) + "\\n", "utf8");
+        await handle.writeFile(JSON.stringify(payload) + "\n", "utf8");
         await handle.sync();
         await handle.close();
         handle = undefined;
