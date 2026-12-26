@@ -23,9 +23,10 @@ test("AURA-facing memory API hides encryption configuration while encrypting aut
   }
 });
 
-test("AURA-facing memory API rejects encryption options instead of exposing them", () => {
+test("AURA-facing memory API rejects low-level encryption configuration", () => {
   assert.throws(
     () => createAuraMemoryStore({ keyFilePath: "/tmp/should-not-be-configurable.key" }),
-    /must be different|filePath/
+    /Unsupported AURA memory option: keyFilePath/
   );
+  assert.throws(() => createAuraMemoryStore(null), /options must be an object/);
 });
