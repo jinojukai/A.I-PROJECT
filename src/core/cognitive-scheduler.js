@@ -18,10 +18,13 @@ export class CognitiveScheduler {
     if (this.#handlers.has(eventType)) {
       throw new Error(`A handler is already registered for "${eventType}"`);
     }
-    this.#handlers.set(eventType, handler);
-    // A stale disposer must not remove a newer handler registered for this type.
+    // Store a unique wrapper so even re-registering the same function creates
+    // a distinct subscription identity.
+    const registration = (event) => handler(event);
+    this.#handlers.set(eventType, registration);
+    // A stale disposer must not remove a newer registration.
     return () => {
-      if (this.#handlers.get(eventType) !== handler) return false;
+      if (this.#handlers.get(eventType) !== registration) return false;
       return this.#handlers.delete(eventType);
     };
   }
