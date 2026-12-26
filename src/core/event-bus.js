@@ -22,8 +22,17 @@ export class EventBus {
   }
 
   once(eventName, listener) {
-    let unsubscribe;
-    unsubscribe = this.on(eventName, async (event) => {
+    if (typeof listener !== "function") {
+      throw new TypeError("listener must be a function");
+    }
+
+    let unsubscribe = () => {};
+    let called = false;
+    unsubscribe = this.on(eventName, (event) => {
+      // Set this synchronously before invoking user code so concurrent emits
+      // cannot enter the callback more than once.
+      if (called) return undefined;
+      called = true;
       unsubscribe();
       return listener(event);
     });
