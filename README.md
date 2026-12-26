@@ -20,6 +20,7 @@
 - **ApprovalGate**
   - Uses a trusted application-supplied policy callback.
   - Fails closed by default: without an allowing policy, an action requires approval.
+  - Also fails closed if trusted policy evaluation throws an error.
   - Does not treat a risk label supplied by an action request as proof that the action is safe.
 - **Long-term MemoryStore**
   - Persists memories in a local append-only JSONL log, with no third-party runtime dependencies.
