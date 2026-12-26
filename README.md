@@ -2,7 +2,7 @@
 
 **AURA** is a local-first personal AI project. Its current foundation is event-driven: components respond to explicitly submitted events instead of running an endless background thinking loop.
 
-## Current milestone: Core Foundation (0.1.0)
+## Current milestone: Core Foundation + Long-term Memory (0.2.0)
 
 ### Implemented
 
@@ -20,20 +20,36 @@
   - Uses a trusted application-supplied policy callback.
   - Fails closed by default: without an allowing policy, an action requires approval.
   - Does not treat a risk label supplied by an action request as proof that the action is safe.
-- Node.js built-in test suite covering core behavior, concurrency, invalid inputs, and policy defaults.
+- **Long-term MemoryStore**
+  - Persists memories in a local append-only JSONL log, with no third-party runtime dependencies.
+  - Supports `fact`, `episode`, `preference`, and `feedback` records.
+  - Stores provenance, confidence, tags, timestamps, and revision numbers.
+  - Supports retrieval, keyword search, revision, and explicit forgetting (tombstone events).
+  - Serializes concurrent writes made through one store instance.
+  - Fails visibly on corrupt log lines instead of silently discarding data.
+- Node.js built-in tests for core behavior and memory persistence.
 - GitHub Actions workflow that runs the test suite on pushes and pull requests targeting `main`.
 
-### Current limitations
+### Long-term Memory limitations and privacy
+
+- The default memory file is `data/memory/aura-memory.jsonl`; runtime data is excluded from Git by `.gitignore`.
+- The log is **plain text, not encrypted**. Protect the device account and local storage; do not store passwords, authentication tokens, or other secrets in memory.
+- Use one `MemoryStore` instance per file in a running process. The current implementation does not coordinate writes across multiple processes.
+- Forgetting appends a tombstone; it removes the record from the active view but does not securely erase earlier text from the append-only file. Secure erasure/compaction is not implemented.
+- Search is deterministic keyword matching, not semantic/vector search. No model automatically decides what should be remembered.
+- Confidence is metadata supplied by the caller, not a verified probability or guarantee of truth.
+
+### Existing core limitations
 
 - The scheduler makes a **shallow** copy of each event. Nested objects and arrays are not made immutable; callers should not mutate them after submission.
 - The scheduler is an in-memory queue. Events are not persisted across process restarts.
 - The EventBus `Set` means duplicate registrations of the same listener function for one event are coalesced.
-- ApprovalGate evaluates policy; it does not itself prompt a human, execute actions, enforce operating-system permissions, or provide a security sandbox. Those protections must be implemented by the application and operating system around it.
+- ApprovalGate evaluates policy; it does not itself prompt a human, execute actions, enforce operating-system permissions, or provide a security sandbox.
 
 ## Not implemented yet
 
 - Language-model connection or adaptive model routing.
-- Persistent memory and learning workflows.
+- Automatic memory extraction, semantic retrieval, consolidation, or forgetting policies.
 - Voice, Discord integration, or a 3D avatar.
 - Computer control or game interaction.
 - A complete human approval and action-execution workflow.
@@ -48,7 +64,7 @@
 npm test
 ```
 
-No third-party npm packages are required for the current core foundation.
+No third-party npm packages are required for the current foundation.
 
 ## Architecture principles
 
@@ -57,4 +73,3 @@ No third-party npm packages are required for the current core foundation.
 3. **Human oversight:** sensitive actions need explicit approval and appropriate operating-system permissions before execution.
 4. **Auditable improvement:** learning and configuration changes should be testable, reviewable, and versioned.
 5. **Honest capability reporting:** planned features and application-level policy checks must not be presented as implemented security controls or completed capabilities.
-
