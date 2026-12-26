@@ -23,7 +23,8 @@
   - Also fails closed if trusted policy evaluation throws an error.
   - Does not treat a risk label supplied by an action request as proof that the action is safe.
 - **Long-term MemoryStore**
-  - Persists memories in a local append-only JSONL log, with no third-party runtime dependencies.
+  - Persists memories in a local JSONL event log, with no third-party runtime dependencies.
+  - Encrypts each event at rest with AES-256-GCM using a fresh random 96-bit nonce and authenticated metadata.
   - Supports \`fact\`, \`episode\`, \`preference\`, and \`feedback\` records.
   - Stores provenance, confidence, tags, timestamps, and revision numbers.
   - Supports retrieval, whole-token keyword search, revision, and explicit forgetting (tombstone events).
@@ -31,7 +32,9 @@
   - Never steals an existing lock automatically: live, stale, or malformed locks fail closed after a bounded wait. If a process crashes while holding the lock, an operator must verify that no writer is active before removing the stale `.lock` file.
   - Repairs a malformed final unterminated JSONL fragment as a likely interrupted append; corruption in earlier complete lines remains a hard error.
   - Validates revision progression, canonical ISO timestamps, immutable creation timestamps, and tombstone ordering while replaying the log.
-  - Applies restrictive 0600 file permissions on supported systems.
+  - Stores a separate 32-byte local encryption key in a `.key` file with restrictive 0600 permissions on supported systems; the key is never written into the memory log.
+  - Automatically migrates valid legacy plaintext JSONL logs to encrypted events on first open. Back up important legacy data before upgrading because migration rewrites the log in place.
+  - Refuses to generate a replacement key when an encrypted log exists but its key is missing, and fails closed if authentication or decryption fails.
   - Fails visibly on corrupt complete log lines, invalid event metadata, and revision gaps instead of silently discarding data.
 - Node.js built-in tests for core behavior and memory persistence.
 - GitHub Actions workflow that runs the test suite on pushes and pull requests targeting \`main\`.
@@ -39,11 +42,13 @@
 ### Long-term Memory limitations and privacy
 
 - The default memory file is \`data/memory/aura-memory.jsonl\`; runtime data is excluded from Git by \`.gitignore\`.
-- The log is **plain text, not encrypted**. File permissions are restricted to the current user on supported systems, but this is not encryption and does not protect against a compromised account or privileged process. Protect the device account and local storage; do not store passwords, authentication tokens, or other secrets in memory.
+- Memory events are encrypted at rest with Node.js AES-256-GCM. The default key path is the memory file path plus `.key`; you can provide a separate `keyFilePath` when constructing `MemoryStore`. Keep the key private and out of source control/cloud sync. On supported systems the key file is restricted to mode `0600`, but this does not protect against malware or a process running as the same user with access to both files.
+- Losing the `.key` file makes the encrypted memories unrecoverable. Back up the key separately in a secure location; never replace it with a newly generated key. Restoring a memory log without its matching key is not sufficient.
+- Legacy plaintext logs are automatically rewritten to encrypted events when first opened. Make a backup before upgrading; ensure old plaintext backups are also protected or securely disposed of. The migration does not encrypt unrelated copies or backups.
 - The lock file coordinates cooperating AURA instances on filesystems that support exclusive file creation and reliable process IDs. Network filesystems, unusual container PID namespaces, forced process termination, and filesystem semantics can affect locking. Keep one writer per memory file where possible; treat lock timeout as a safe failure and investigate the stale lock rather than deleting it blindly.
 - A lock left by a crashed process is not reclaimed automatically. After confirming that no AURA process is using the file, an operator must remove the adjacent `.lock` file; otherwise the store times out without writing. This conservative behavior avoids unsafe lock-stealing races in a lightweight cross-platform lock protocol.
 - Final incomplete JSONL fragments are truncated during recovery. Complete but invalid events and corruption before the last newline are never silently skipped.
-- Forgetting appends a tombstone; it removes the record from the active view but does not securely erase earlier text from the append-only file. Secure erasure/compaction is not implemented.
+- Forgetting appends an encrypted tombstone; it removes the record from the active view but does not securely erase earlier ciphertext from the append-only file. Secure erasure/compaction is not implemented.
 - Search is deterministic whole-token keyword matching, not semantic/vector search. No model automatically decides what should be remembered.
 - Confidence is metadata supplied by the caller, not a verified probability or guarantee of truth.
 
@@ -66,7 +71,7 @@
 
 - Language-model connection or adaptive model routing.
 - Automatic memory extraction, semantic retrieval, consolidation, or forgetting policies.
-- Memory encryption, secure deletion/compaction, or a transactional snapshot format.
+- Secure deletion/compaction or a transactional snapshot format.
 - Voice, Discord integration, or a 3D avatar.
 - Computer control or game interaction.
 - A complete human approval and action-execution workflow.
