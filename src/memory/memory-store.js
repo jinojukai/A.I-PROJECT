@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -41,9 +41,9 @@ function copy(record) {
 /**
  * Append-only, local JSONL memory store.
  *
- * Use one MemoryStore instance per file in a running process. The append log
- * preserves revisions and forget events; it is not encrypted and is not a
- * cross-process locking mechanism.
+ * Mutations are serialized per instance, including their read-modify-write
+ * sections. Use one instance per file in a process. This is not a
+ * cross-process locking mechanism and the log is not encrypted.
  */
 export class MemoryStore {
   #filePath;
@@ -61,20 +61,22 @@ export class MemoryStore {
   async remember(input) {
     await this.#load();
     validateRecord(input);
-    const now = new Date().toISOString();
-    const record = {
-      id: randomUUID(),
-      kind: input.kind,
-      content: input.content.trim(),
-      source: input.source.trim(),
-      confidence: input.confidence ?? 0.7,
-      tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()))],
-      createdAt: now,
-      updatedAt: now,
-      revision: 1
-    };
-    await this.#append({ operation: "put", record });
-    return copy(record);
+    return this.#serialize(async () => {
+      const now = new Date().toISOString();
+      const record = {
+        id: randomUUID(),
+        kind: input.kind,
+        content: input.content.trim(),
+        source: input.source.trim(),
+        confidence: input.confidence ?? 0.7,
+        tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()))],
+        createdAt: now,
+        updatedAt: now,
+        revision: 1
+      };
+      await this.#append({ operation: "put", record });
+      return copy(record);
+    });
   }
 
   async revise(id, patch) {
@@ -83,33 +85,43 @@ export class MemoryStore {
     if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
       throw new TypeError("patch must be an object");
     }
-    const current = this.#records.get(id);
-    if (!current) return null;
 
     const allowed = new Set(["kind", "content", "source", "confidence", "tags"]);
     for (const key of Object.keys(patch)) {
       if (!allowed.has(key)) throw new TypeError(`Cannot revise field: ${key}`);
     }
-    const next = {
-      ...current,
-      ...patch,
-      content: patch.content === undefined ? current.content : patch.content.trim(),
-      source: patch.source === undefined ? current.source : patch.source.trim(),
-      tags: patch.tags === undefined ? [...current.tags] : [...new Set(patch.tags.map((tag) => tag.trim()))],
-      updatedAt: new Date().toISOString(),
-      revision: current.revision + 1
-    };
-    validateRecord(next);
-    await this.#append({ operation: "put", record: next });
-    return copy(next);
+
+    return this.#serialize(async () => {
+      const current = this.#records.get(id);
+      if (!current) return null;
+
+      const next = {
+        ...current,
+        ...patch,
+        content: patch.content === undefined ? current.content
+          : typeof patch.content === "string" ? patch.content.trim() : patch.content,
+        source: patch.source === undefined ? current.source
+          : typeof patch.source === "string" ? patch.source.trim() : patch.source,
+        tags: patch.tags === undefined ? [...current.tags]
+          : Array.isArray(patch.tags) ? [...new Set(patch.tags.map((tag) => typeof tag === "string" ? tag.trim() : tag))]
+            : patch.tags,
+        updatedAt: new Date().toISOString(),
+        revision: current.revision + 1
+      };
+      validateRecord(next);
+      await this.#append({ operation: "put", record: next });
+      return copy(next);
+    });
   }
 
   async forget(id) {
     await this.#load();
     nonEmptyString(id, "id", 100);
-    if (!this.#records.has(id)) return false;
-    await this.#append({ operation: "forget", id, at: new Date().toISOString() });
-    return true;
+    return this.#serialize(async () => {
+      if (!this.#records.has(id)) return false;
+      await this.#append({ operation: "forget", id, at: new Date().toISOString() });
+      return true;
+    });
   }
 
   async get(id) {
@@ -132,7 +144,7 @@ export class MemoryStore {
     await this.#load();
     nonEmptyString(query, "query", 500);
     this.#validateFilter(kind, limit);
-    const terms = [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? [])];
+    const terms = [...new Set(query.toLocaleLowerCase().match(/[\\p{L}\\p{N}_-]+/gu) ?? [])];
     if (terms.length === 0) return [];
 
     return [...this.#records.values()]
@@ -161,7 +173,7 @@ export class MemoryStore {
           throw error;
         }
 
-        const lines = contents.split("\n");
+        const lines = contents.split("\\n");
         for (let index = 0; index < lines.length; index += 1) {
           const line = lines[index].trim();
           if (!line) continue;
@@ -179,7 +191,7 @@ export class MemoryStore {
   }
 
   #apply(event, lineNumber) {
-    if (!event || typeof event !== "object") {
+    if (!event || typeof event !== "object" || Array.isArray(event)) {
       throw new Error(`Invalid memory event at line ${lineNumber}`);
     }
     if (event.operation === "put") {
@@ -191,27 +203,54 @@ export class MemoryStore {
           || Number.isNaN(Date.parse(event.record.updatedAt))) {
           throw new TypeError("invalid record metadata");
         }
+        const previous = this.#records.get(event.record.id);
+        const expectedRevision = previous ? previous.revision + 1 : 1;
+        if (event.record.revision !== expectedRevision) {
+          throw new TypeError(`revision must be ${expectedRevision}`);
+        }
+        if (previous && event.record.createdAt !== previous.createdAt) {
+          throw new TypeError("createdAt cannot change between revisions");
+        }
       } catch (error) {
         throw new Error(`Invalid memory record at line ${lineNumber}: ${error.message}`);
       }
       this.#records.set(event.record.id, copy(event.record));
       return;
     }
-    if (event.operation === "forget" && typeof event.id === "string") {
+    if (event.operation === "forget") {
+      try {
+        nonEmptyString(event.id, "id", 100);
+        if (typeof event.at !== "string" || Number.isNaN(Date.parse(event.at))) {
+          throw new TypeError("invalid forget timestamp");
+        }
+      } catch (error) {
+        throw new Error(`Invalid forget event at line ${lineNumber}: ${error.message}`);
+      }
       this.#records.delete(event.id);
       return;
     }
     throw new Error(`Unknown memory operation at line ${lineNumber}`);
   }
 
-  #append(event) {
-    const operation = this.#writeQueue.then(async () => {
-      await mkdir(dirname(this.#filePath), { recursive: true });
-      await appendFile(this.#filePath, `${JSON.stringify(event)}\n`, { encoding: "utf8", mode: 0o600 });
-      this.#apply(event, "new");
-    });
+  #serialize(task) {
+    const operation = this.#writeQueue.then(task);
     this.#writeQueue = operation.catch(() => {});
     return operation;
+  }
+
+  async #append(event) {
+    await mkdir(dirname(this.#filePath), { recursive: true });
+    try {
+      await chmod(this.#filePath, 0o600);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    await appendFile(this.#filePath, `${JSON.stringify(event)}\\n`, {
+      encoding: "utf8", mode: 0o600
+    });
+    // appendFile's mode only applies on creation; enforce it for existing files too.
+    await chmod(this.#filePath, 0o600);
+    this.#apply(event, "new");
   }
 
   #validateFilter(kind, limit) {
