@@ -10,6 +10,14 @@ import { MemoryStore } from "./memory-store.js";
  * Keep the low-level MemoryStore constructor for trusted infrastructure and
  * tests that need an explicitly managed key-file location.
  */
-export function createAuraMemoryStore({ filePath = "data/memory/aura-memory.jsonl" } = {}) {
+export function createAuraMemoryStore(options = {}) {
+  if (!options || typeof options !== "object" || Array.isArray(options)) {
+    throw new TypeError("options must be an object");
+  }
+  const unsupported = Object.keys(options).filter((key) => key !== "filePath");
+  if (unsupported.length > 0) {
+    throw new TypeError("Unsupported AURA memory option: " + unsupported.join(", "));
+  }
+  const { filePath = "data/memory/aura-memory.jsonl" } = options;
   return new MemoryStore({ filePath });
 }
