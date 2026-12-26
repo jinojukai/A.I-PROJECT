@@ -14,7 +14,9 @@ function tokenize(value) {
 /**
  * Deterministic intelligence services built on top of MemoryStore.
  * Never extracts from raw conversations, silently approves candidates,
- * rewrites existing memories, or automatically forgets.
+ * rewrites existing memories, or automatically forgets. The caller must
+ * obtain approval through a trusted application workflow before passing
+ * approved: true; this flag is not an authorization token or security boundary.
  */
 export class MemoryIntelligence {
   #store;
@@ -60,7 +62,14 @@ export class MemoryIntelligence {
     if (confidence < this.#minConfidence) {
       return { status: "review_required", reason: "confidence_below_threshold", candidate: snapshot };
     }
-    const memory = await this.#store.remember({ ...snapshot, confidence });
+    // Forward only the documented memory fields; caller metadata is not persisted.
+    const memory = await this.#store.remember({
+      kind: snapshot.kind,
+      content: snapshot.content,
+      source: snapshot.source,
+      confidence,
+      ...(snapshot.tags === undefined ? {} : { tags: snapshot.tags })
+    });
     return { status: "stored", memory };
   }
 
