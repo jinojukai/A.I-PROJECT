@@ -130,3 +130,19 @@ test("recall matches complete tokens instead of substrings", async () => {
   const results = await new MemoryIntelligence({ store }).recall("art");
   assert.deepEqual(results, []);
 });
+
+
+test("feedback supports valid long IDs without putting them in bounded tags", async () => {
+  const id = "m".repeat(80);
+  const store = createStore([{ ...candidate, id, createdAt: "2026-12-25T00:00:00.000Z",
+    updatedAt: "2026-12-25T00:00:00.000Z", revision: 1 }]);
+  const result = await new MemoryIntelligence({ store }).recordFeedback({
+    memoryId: id, signal: "helpful"
+  });
+  assert.equal(result.status, "recorded");
+  assert.ok(result.feedback.content.includes(id));
+  assert.deepEqual(result.feedback.tags, ["memory-feedback", "helpful"]);
+  await assert.rejects(new MemoryIntelligence({ store }).recordFeedback({
+    memoryId: "m".repeat(101), signal: "helpful"
+  }), /at most 100 characters/);
+});
