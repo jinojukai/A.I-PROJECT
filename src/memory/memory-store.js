@@ -128,7 +128,7 @@ export class MemoryStore {
           if (sourceInfo.size > MAX_BACKUP_DATA_BYTES) {
             throw new RangeError("Memory log exceeds the maximum supported backup size");
           }
-          const bounded = Buffer.alloc(MAX_BACKUP_DATA_BYTES + 1);
+          const bounded = Buffer.alloc(Math.min(sourceInfo.size, MAX_BACKUP_DATA_BYTES) + 1);
           let offset = 0;
           while (offset < bounded.length) {
             const { bytesRead } = await sourceHandle.read(
