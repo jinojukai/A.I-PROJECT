@@ -43,7 +43,7 @@
 - Search is deterministic keyword matching, not semantic/vector search. No model automatically decides what should be remembered.
 - Confidence is metadata supplied by the caller, not a verified probability or guarantee of truth.
 
-### Existing core limitations
+### Memory Intelligence Layer (initial)\n\n- `MemoryIntelligence.capture()` stores a candidate only after explicit approval and a configurable confidence threshold; otherwise it returns `review_required`.\n- `MemoryIntelligence.recall()` performs keyword retrieval and deterministic ranking using term coverage, caller-supplied confidence metadata, and recency. Scores are heuristics, not truth probabilities.\n- `MemoryIntelligence.recordFeedback()` appends feedback as a separate memory and never silently rewrites the target record.\n- This initial layer does not extract memories from raw conversations, call a language model, merge conflicting memories, or automatically forget anything.\n- The layer uses the existing `MemoryStore`; its storage inherits the single-instance, plaintext JSONL, and tombstone limitations described above.\n\n### Existing core limitations
 
 - The scheduler makes a **shallow** copy of each event. Nested objects and arrays are not made immutable; callers should not mutate them after submission.
 - The scheduler is an in-memory queue. Events are not persisted across process restarts.
