@@ -382,3 +382,20 @@ test("MemoryStore protects the generated key file on supported systems", async (
     assert.equal((await stat(filePath + ".key")).mode & 0o777, 0o600);
   });
 });
+
+
+test("MemoryStore supports a separately located custom key file", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "aura-custom-key-"));
+  const filePath = join(directory, "memory.jsonl");
+  const keyFilePath = join(directory, "secrets", "aura-memory.key");
+  try {
+    const store = new MemoryStore({ filePath, keyFilePath });
+    const saved = await store.remember({ kind: "fact", content: "custom key path", source: "test" });
+    assert.equal((await readFile(keyFilePath)).length, 32);
+    await assert.rejects(readFile(filePath + ".key"), { code: "ENOENT" });
+    const reopened = new MemoryStore({ filePath, keyFilePath });
+    assert.equal((await reopened.get(saved.id)).content, "custom key path");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
