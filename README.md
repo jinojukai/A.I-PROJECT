@@ -58,7 +58,7 @@
 - \`MemoryIntelligence.recall()\` performs keyword retrieval and deterministic ranking using term coverage, caller-supplied confidence metadata, and recency. Scores are heuristics, not truth probabilities.
 - \`MemoryIntelligence.recordFeedback()\` appends feedback as a separate memory and never silently rewrites the target record.
 - This initial layer does not extract memories from raw conversations, call a language model, merge conflicting memories, or automatically forget anything.
-- The layer uses the existing \`MemoryStore\`; its storage inherits the plaintext JSONL and tombstone limitations described above.
+- The layer uses the existing \`MemoryStore\`; memory events are encrypted at rest, while tombstones still do not physically erase earlier ciphertext from the append-only log.
 
 ### Existing core limitations
 
