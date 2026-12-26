@@ -1,7 +1,7 @@
 import test from "node:test";
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryStore } from "../src/memory/memory-store.js";
@@ -306,5 +306,79 @@ test("independent Node processes coordinate writes to the same memory file", asy
     const lines = (await readFile(filePath, "utf8")).trim().split("\n");
     assert.equal(lines.length, 18);
     for (const line of lines) assert.doesNotThrow(() => JSON.parse(line));
+  });
+});
+
+
+test("MemoryStore encrypts events at rest and reopens with its local key", async () => {
+  await withStore(async (store, filePath) => {
+    const secretText = "AURA private memory payload";
+    const saved = await store.remember({
+      kind: "fact", content: secretText, source: "user", tags: ["private"]
+    });
+    const raw = await readFile(filePath, "utf8");
+    assert.equal(raw.includes(secretText), false);
+    const envelope = JSON.parse(raw.trim());
+    assert.equal(envelope.format, "AURA-MEMORY");
+    assert.equal(envelope.algorithm, "aes-256-gcm");
+    assert.equal(envelope.version, 1);
+    assert.equal((await readFile(filePath + ".key")).length, 32);
+
+    const reopened = new MemoryStore({ filePath });
+    assert.deepEqual(await reopened.get(saved.id), saved);
+  });
+});
+
+test("MemoryStore refuses to generate a replacement key for encrypted data", async () => {
+  await withStore(async (store, filePath) => {
+    await store.remember({ kind: "fact", content: "cannot lose this", source: "test" });
+    await unlink(filePath + ".key");
+    const reopened = new MemoryStore({ filePath });
+    await assert.rejects(reopened.list(), /encryption key is missing/);
+    await assert.rejects(readFile(filePath + ".key"), { code: "ENOENT" });
+  });
+});
+
+test("MemoryStore detects ciphertext tampering", async () => {
+  await withStore(async (store, filePath) => {
+    await store.remember({ kind: "fact", content: "integrity matters", source: "test" });
+    const envelope = JSON.parse(await readFile(filePath, "utf8"));
+    const bytes = Buffer.from(envelope.ciphertext, "base64");
+    bytes[0] ^= 1;
+    envelope.ciphertext = bytes.toString("base64");
+    await writeFile(filePath, JSON.stringify(envelope) + "\\n");
+    const reopened = new MemoryStore({ filePath });
+    await assert.rejects(reopened.list(), /authentication\\/decryption failed/);
+  });
+});
+
+test("MemoryStore migrates legacy plaintext logs to encrypted events", async () => {
+  await withStore(async (_store, filePath) => {
+    const timestamp = new Date().toISOString();
+    const legacyRecord = {
+      id: "legacy-memory", kind: "fact", content: "legacy private content",
+      source: "test", confidence: 0.8, tags: [], createdAt: timestamp,
+      updatedAt: timestamp, revision: 1
+    };
+    await writeFile(filePath, JSON.stringify({ operation: "put", record: legacyRecord }) + "\\n");
+    const migrated = new MemoryStore({ filePath });
+    assert.equal((await migrated.get(legacyRecord.id)).content, legacyRecord.content);
+    const raw = await readFile(filePath, "utf8");
+    assert.equal(raw.includes("legacy private content"), false);
+    assert.equal(JSON.parse(raw.trim()).format, "AURA-MEMORY");
+    assert.equal((await new MemoryStore({ filePath }).get(legacyRecord.id)).content,
+      legacyRecord.content);
+  });
+});
+
+test("MemoryStore protects the generated key file on supported systems", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX permission bits are not consistently enforced on Windows");
+    return;
+  }
+  const { stat } = await import("node:fs/promises");
+  await withStore(async (store, filePath) => {
+    await store.remember({ kind: "fact", content: "key permissions", source: "test" });
+    assert.equal((await stat(filePath + ".key")).mode & 0o777, 0o600);
   });
 });
