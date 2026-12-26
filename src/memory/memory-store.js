@@ -283,6 +283,7 @@ export class MemoryStore {
 
   async #ensureKey() {
     if (this.#key) return;
+    await mkdir(dirname(this.#keyPath), { recursive: true });
 
     try {
       const existing = await readFile(this.#keyPath);
