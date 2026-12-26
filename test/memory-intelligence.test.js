@@ -18,7 +18,7 @@ function createStore(records = []) {
       return item ? structuredClone(item) : null;
     },
     async search(query, { kind, limit = 20 } = {}) {
-      const terms = query.toLocaleLowerCase().split(/\\s+/u);
+      const terms = query.toLocaleLowerCase().split(/\s+/u);
       return [...items.values()].filter((item) => (!kind || item.kind === kind)
         && terms.some((term) => item.content.toLocaleLowerCase().includes(term)))
         .slice(0, limit).map((item) => structuredClone(item));
