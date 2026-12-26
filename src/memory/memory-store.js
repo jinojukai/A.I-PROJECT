@@ -160,7 +160,7 @@ export class MemoryStore {
       .filter((record) => !kind || record.kind === kind)
       .map((record) => {
         const haystackTerms = new Set([record.content, record.source, ...record.tags]
-          .join(" ").toLocaleLowerCase().match(/[\\p{L}\\p{N}_-]+/gu) ?? []);
+          .join(" ").toLocaleLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? []);
         const score = terms.reduce((total, term) => total + (haystackTerms.has(term) ? 1 : 0), 0);
         return { record, score };
       })
