@@ -92,9 +92,9 @@ export class MemoryIntelligence {
     if (!Number.isFinite(nowMs)) throw new TypeError("now() must return a valid Date");
 
     return candidates.map((memory) => {
-      const haystack = [memory.content, memory.source, ...(memory.tags ?? [])]
-        .join(" ").toLocaleLowerCase();
-      const matchedTerms = terms.filter((term) => haystack.includes(term));
+      const haystackTerms = new Set([memory.content, memory.source, ...(memory.tags ?? [])]
+        .join(" ").toLocaleLowerCase().match(/[\\p{L}\\p{N}_-]+/gu) ?? []);
+      const matchedTerms = terms.filter((term) => haystackTerms.has(term));
       const coverage = matchedTerms.length / terms.length;
       const confidence = memory.confidence ?? 0.7;
       const updatedMs = Date.parse(memory.updatedAt);
