@@ -36,6 +36,9 @@
   - Automatically migrates valid legacy plaintext JSONL logs to encrypted events on first open. Back up important legacy data before upgrading because migration rewrites the log in place.
   - Refuses to generate a replacement key when an encrypted log exists but its key is missing, and fails closed if authentication or decryption fails.
   - Fails visibly on corrupt complete log lines, invalid event metadata, and revision gaps instead of silently discarding data.
+  - Creates integrity-checked backups of the encrypted log with `createBackup(path)`; backup writes are atomic and use restrictive file permissions on supported systems.
+  - Restores a backup with `MemoryStore.restoreBackup({ backupPath, filePath, keyFilePath })`; restoration verifies the SHA-256 checksum and then validates AES-GCM authentication and the complete event log before reporting success.
+  - Backups intentionally exclude the encryption key. Keep a separate secure backup of the matching `.key` file; a log backup without its original key cannot be restored.
 - **AURA-facing memory entry point**
   - Application code can import `createAuraMemoryStore()` from `src/memory/aura-memory.js`.
   - The normal AURA entry point accepts only a memory file path; encryption settings remain internal and are not part of the ordinary app configuration.
@@ -80,6 +83,27 @@
 - Voice, Discord integration, or a 3D avatar.
 - Computer control or game interaction.
 - A complete human approval and action-execution workflow.
+
+### Encrypted memory backup and restore
+
+```js
+import { MemoryStore } from "./src/memory/memory-store.js";
+
+const store = new MemoryStore({ filePath: "data/memory/aura-memory.jsonl" });
+
+// Create a backup of the encrypted event log.
+await store.createBackup("backups/aura-memory.backup.json");
+
+// Restore to a new path using the original matching key file.
+// Keep the key in a separate secure backup; never put it in the backup archive.
+await MemoryStore.restoreBackup({
+  backupPath: "backups/aura-memory.backup.json",
+  filePath: "data/recovered/aura-memory.jsonl",
+  keyFilePath: "data/memory/aura-memory.jsonl.key"
+});
+```
+
+The backup contains encrypted log bytes and a SHA-256 integrity checksum, not plaintext memories or key material. Store backup files and key backups separately in trusted locations. The checksum detects accidental corruption; AES-GCM authentication validates the encrypted events using the original key. A backup is not a substitute for testing recovery periodically.
 
 ## Requirements
 
