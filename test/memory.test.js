@@ -490,13 +490,13 @@ test("MemoryStore rejects a backup with recomputed checksum but invalid AES-GCM 
     const ciphertext = Buffer.from(envelope.ciphertext, "base64");
     ciphertext[0] ^= 1;
     envelope.ciphertext = ciphertext.toString("base64");
-    const forgedLog = Buffer.from(JSON.stringify(envelope) + "\\n", "utf8");
+    const forgedLog = Buffer.from(JSON.stringify(envelope) + String.fromCharCode(10), "utf8");
     manifest.data = forgedLog.toString("base64");
     manifest.sha256 = createHash("sha256").update(forgedLog).digest("hex");
     await writeFile(backupPath, JSON.stringify(manifest));
     await assert.rejects(MemoryStore.restoreBackup({
       backupPath, filePath: restoredPath, keyFilePath: filePath + ".key"
-    }), /authentication\\/decryption failed/);
+    }), /authentication.*decryption failed/);
     await assert.rejects(readFile(restoredPath), { code: "ENOENT" });
   } finally {
     await rm(directory, { recursive: true, force: true });
