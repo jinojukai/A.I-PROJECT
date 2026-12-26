@@ -159,9 +159,9 @@ export class MemoryStore {
     return [...this.#records.values()]
       .filter((record) => !kind || record.kind === kind)
       .map((record) => {
-        const haystack = [record.content, record.source, ...record.tags]
-          .join(" ").toLocaleLowerCase();
-        const score = terms.reduce((total, term) => total + (haystack.includes(term) ? 1 : 0), 0);
+        const haystackTerms = new Set([record.content, record.source, ...record.tags]
+          .join(" ").toLocaleLowerCase().match(/[\\p{L}\\p{N}_-]+/gu) ?? []);
+        const score = terms.reduce((total, term) => total + (haystackTerms.has(term) ? 1 : 0), 0);
         return { record, score };
       })
       .filter((item) => item.score > 0)
@@ -223,6 +223,9 @@ export class MemoryStore {
         }
         if (previous && event.record.createdAt !== previous.createdAt) {
           throw new TypeError("createdAt cannot change between revisions");
+        }
+        if (previous && Date.parse(event.record.updatedAt) < Date.parse(previous.updatedAt)) {
+          throw new TypeError("updatedAt cannot move backwards between revisions");
         }
       } catch (error) {
         throw new Error(`Invalid memory record at line ${lineNumber}: ${error.message}`);
