@@ -16,13 +16,19 @@ export class ApprovalGate {
       throw new TypeError("action must be an object");
     }
 
-    const allowed = this.#policy(action) === true;
+    let allowed = false;
+    let reason = "Human approval is required before this action";
+    try {
+      allowed = this.#policy(action) === true;
+      if (allowed) reason = "Allowed by trusted application policy";
+    } catch {
+      // A policy failure must never turn into permission to perform an action.
+      reason = "Approval policy evaluation failed; human approval is required";
+    }
     return Object.freeze({
       allowed,
       requiresApproval: !allowed,
-      reason: allowed
-        ? "Allowed by trusted application policy"
-        : "Human approval is required before this action"
+      reason
     });
   }
 }
