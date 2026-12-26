@@ -99,3 +99,56 @@ test("MemoryStore serializes concurrent writes from one instance", async () => {
     assert.equal(log.trim().split("\n").length, 12);
   });
 });
+
+
+test("MemoryStore serializes concurrent revisions without losing updates", async () => {
+  await withStore(async (store, filePath) => {
+    const saved = await store.remember({ kind: "fact", content: "start", source: "test" });
+    const revisions = await Promise.all(Array.from({ length: 12 }, (_, index) =>
+      store.revise(saved.id, { content: `revision ${index}` })
+    ));
+    assert.deepEqual(revisions.map((item) => item.revision).sort((a, b) => a - b),
+      Array.from({ length: 12 }, (_, index) => index + 2));
+    const reopened = new MemoryStore({ filePath });
+    assert.equal((await reopened.get(saved.id)).revision, 13);
+  });
+});
+
+test("MemoryStore serializes revise and forget operations", async () => {
+  await withStore(async (store, filePath) => {
+    const saved = await store.remember({ kind: "fact", content: "temporary", source: "test" });
+    const [revised, forgotten] = await Promise.all([
+      store.revise(saved.id, { content: "updated" }),
+      store.forget(saved.id)
+    ]);
+    assert.equal(revised.revision, 2);
+    assert.equal(forgotten, true);
+    assert.equal(await store.get(saved.id), null);
+    assert.equal(await new MemoryStore({ filePath }).get(saved.id), null);
+  });
+});
+
+test("MemoryStore rejects invalid revision sequences in the log", async () => {
+  await withStore(async (_store, filePath) => {
+    const record = {
+      id: "memory-1", kind: "fact", content: "x", source: "test",
+      confidence: 0.7, tags: [], createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(), revision: 2
+    };
+    await writeFile(filePath, `${JSON.stringify({ operation: "put", record })}\\n`);
+    const reopened = new MemoryStore({ filePath });
+    await assert.rejects(reopened.list(), /revision must be 1/);
+  });
+});
+
+test("MemoryStore enforces restrictive file permissions on supported systems", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX permission bits are not consistently enforced on Windows");
+    return;
+  }
+  const { stat } = await import("node:fs/promises");
+  await withStore(async (store, filePath) => {
+    await store.remember({ kind: "fact", content: "private", source: "test" });
+    assert.equal((stat && (await stat(filePath)).mode & 0o777), 0o600);
+  });
+});
