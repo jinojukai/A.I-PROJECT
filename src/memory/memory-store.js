@@ -13,6 +13,12 @@ function nonEmptyString(value, field, maxLength = 500) {
   return value.trim();
 }
 
+function isCanonicalTimestamp(value) {
+  if (typeof value !== "string") return false;
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString() === value;
+}
+
 function validateRecord(record) {
   if (!record || typeof record !== "object" || Array.isArray(record)) {
     throw new TypeError("memory must be an object");
@@ -48,6 +54,7 @@ function copy(record) {
 export class MemoryStore {
   #filePath;
   #records = new Map();
+  #forgotten = new Set();
   #loadPromise;
   #writeQueue = Promise.resolve();
 
@@ -201,9 +208,13 @@ export class MemoryStore {
         validateRecord(event.record);
         nonEmptyString(event.record.id, "id", 100);
         if (!Number.isInteger(event.record.revision) || event.record.revision < 1
-          || Number.isNaN(Date.parse(event.record.createdAt))
-          || Number.isNaN(Date.parse(event.record.updatedAt))) {
-          throw new TypeError("invalid record metadata");
+          || !isCanonicalTimestamp(event.record.createdAt)
+          || !isCanonicalTimestamp(event.record.updatedAt)
+          || Date.parse(event.record.updatedAt) < Date.parse(event.record.createdAt)) {
+          throw new TypeError("invalid record metadata or non-canonical timestamp");
+        }
+        if (this.#forgotten.has(event.record.id)) {
+          throw new TypeError("a forgotten memory ID cannot be recreated");
         }
         const previous = this.#records.get(event.record.id);
         const expectedRevision = previous ? previous.revision + 1 : 1;
@@ -222,13 +233,17 @@ export class MemoryStore {
     if (event.operation === "forget") {
       try {
         nonEmptyString(event.id, "id", 100);
-        if (typeof event.at !== "string" || Number.isNaN(Date.parse(event.at))) {
+        if (!isCanonicalTimestamp(event.at)) {
           throw new TypeError("invalid forget timestamp");
+        }
+        if (!this.#records.has(event.id)) {
+          throw new TypeError("forget event references an unknown or already forgotten ID");
         }
       } catch (error) {
         throw new Error(`Invalid forget event at line ${lineNumber}: ${error.message}`);
       }
       this.#records.delete(event.id);
+      this.#forgotten.add(event.id);
       return;
     }
     throw new Error(`Unknown memory operation at line ${lineNumber}`);
