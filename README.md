@@ -2,7 +2,7 @@
 
 **AURA** is a local-first personal AI project. Its current foundation is event-driven: components respond to explicitly submitted events instead of running an endless background thinking loop.
 
-## Current milestone: Core Foundation + Reliable Long-term Memory (0.3.0)
+## Current milestone: Core Foundation + Encrypted Long-term Memory (0.4.0)
 
 ### Implemented
 
