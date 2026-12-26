@@ -19,7 +19,11 @@ export class CognitiveScheduler {
       throw new Error(`A handler is already registered for "${eventType}"`);
     }
     this.#handlers.set(eventType, handler);
-    return () => this.#handlers.delete(eventType);
+    // A stale disposer must not remove a newer handler registered for this type.
+    return () => {
+      if (this.#handlers.get(eventType) !== handler) return false;
+      return this.#handlers.delete(eventType);
+    };
   }
 
   process(event) {
