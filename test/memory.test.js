@@ -1,4 +1,5 @@
 import test from "node:test";
+import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -272,5 +273,38 @@ test("MemoryStore preserves corruption before the final line", async () => {
     const store = new MemoryStore({ filePath });
     await assert.rejects(store.list(), /corrupt at line 1/);
     assert.equal(await readFile(filePath, "utf8"), "not-json\nalso-not-json");
+  });
+});
+
+test("independent Node processes coordinate writes to the same memory file", async () => {
+  await withStore(async (_store, filePath) => {
+    const moduleUrl = new URL("../src/memory/memory-store.js", import.meta.url).href;
+    const childCode = [
+      "import { MemoryStore } from " + JSON.stringify(moduleUrl) + ";",
+      "const store = new MemoryStore({ filePath: process.argv[1] });",
+      "await Promise.all(Array.from({ length: 6 }, (_, index) => store.remember({",
+      "  kind: 'episode', content: 'child-' + process.pid + '-' + index, source: 'child-process'",
+      "})));"
+    ].join("\\n");
+
+    const children = Array.from({ length: 3 }, () => new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", childCode, filePath], {
+        stdio: "ignore"
+      });
+      child.once("error", reject);
+      child.once("exit", (code, signal) => {
+        if (code === 0) resolve();
+        else reject(new Error("child exited with code " + code + " and signal " + signal));
+      });
+    }));
+    await Promise.all(children);
+
+    const records = await new MemoryStore({ filePath }).list({ limit: 50 });
+    assert.equal(records.length, 18);
+    assert.equal(new Set(records.map((record) => record.id)).size, 18);
+    assert.equal(new Set(records.map((record) => record.content)).size, 18);
+    const lines = (await readFile(filePath, "utf8")).trim().split("\\n");
+    assert.equal(lines.length, 18);
+    for (const line of lines) assert.doesNotThrow(() => JSON.parse(line));
   });
 });
