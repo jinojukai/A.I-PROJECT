@@ -27,7 +27,7 @@
   - Supports \`fact\`, \`episode\`, \`preference\`, and \`feedback\` records.
   - Stores provenance, confidence, tags, timestamps, and revision numbers.
   - Supports retrieval, whole-token keyword search, revision, and explicit forgetting (tombstone events).
-  - Uses an exclusive lock file shared by instances/processes targeting the same memory path; every read and mutation refreshes state while holding that lock.
+  - Uses an exclusive lock file shared by instances/processes targeting the same memory path; every read and mutation refreshes state while holding that lock. Each appended event is flushed with a file sync before the operation is acknowledged.
   - Never steals an existing lock automatically: live, stale, or malformed locks fail closed after a bounded wait. If a process crashes while holding the lock, an operator must verify that no writer is active before removing the stale `.lock` file.
   - Repairs a malformed final unterminated JSONL fragment as a likely interrupted append; corruption in earlier complete lines remains a hard error.
   - Validates revision progression, canonical ISO timestamps, immutable creation timestamps, and tombstone ordering while replaying the log.
