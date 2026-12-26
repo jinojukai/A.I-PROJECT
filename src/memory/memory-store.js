@@ -187,11 +187,32 @@ export class MemoryStore {
       throw new TypeError("Backup, memory, and key paths must be different");
     }
 
-    const backupInfo = await stat(source);
-    if (backupInfo.size > MAX_BACKUP_FILE_BYTES) {
-      throw new RangeError("AURA memory backup file exceeds the maximum supported size");
+    // Read through one open handle: fstat and a bounded read avoid an
+    // unbounded readFile allocation if the source changes after a path stat.
+    const backupHandle = await open(source, "r");
+    let backupBytes;
+    try {
+      const backupInfo = await backupHandle.stat();
+      if (backupInfo.size > MAX_BACKUP_FILE_BYTES) {
+        throw new RangeError("AURA memory backup file exceeds the maximum supported size");
+      }
+      const bounded = Buffer.alloc(Math.min(backupInfo.size, MAX_BACKUP_FILE_BYTES) + 1);
+      let offset = 0;
+      while (offset < bounded.length) {
+        const { bytesRead } = await backupHandle.read(
+          bounded, offset, bounded.length - offset, offset
+        );
+        if (bytesRead === 0) break;
+        offset += bytesRead;
+      }
+      if (offset > MAX_BACKUP_FILE_BYTES) {
+        throw new RangeError("AURA memory backup file exceeds the maximum supported size");
+      }
+      backupBytes = bounded.subarray(0, offset);
+    } finally {
+      await backupHandle.close();
     }
-    const backup = JSON.parse(await readFile(source, "utf8"));
+    const backup = JSON.parse(backupBytes.toString("utf8"));
     if (!backup || backup.format !== "AURA-MEMORY-BACKUP" || backup.version !== 1
       || typeof backup.data !== "string" || typeof backup.sha256 !== "string"
       || !isCanonicalTimestamp(backup.createdAt)) {
