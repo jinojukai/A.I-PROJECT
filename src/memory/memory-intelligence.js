@@ -109,7 +109,8 @@ export class MemoryIntelligence {
           confidence, freshness: Number(freshness.toFixed(4))
         }
       };
-    }).sort((a, b) => b.score - a.score
+    }).filter((result) => result.signals.matchedTerms.length > 0)
+      .sort((a, b) => b.score - a.score
       || b.memory.updatedAt.localeCompare(a.memory.updatedAt)).slice(0, limit);
   }
 
