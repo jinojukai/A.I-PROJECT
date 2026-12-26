@@ -10,7 +10,7 @@ const LOCK_RETRY_MS = 25;
 
 function nonEmptyString(value, field, maxLength = 500) {
   if (typeof value !== "string" || !value.trim() || value.length > maxLength) {
-    throw new TypeError(\`\${field} must be a non-empty string of at most \${maxLength} characters\`);
+    throw new TypeError(`${field} must be a non-empty string of at most ${maxLength} characters`);
   }
   return value.trim();
 }
@@ -26,7 +26,7 @@ function validateRecord(record) {
     throw new TypeError("memory must be an object");
   }
   if (!MEMORY_KINDS.has(record.kind)) {
-    throw new TypeError(\`kind must be one of: \${[...MEMORY_KINDS].join(", ")}\`);
+    throw new TypeError(`kind must be one of: ${[...MEMORY_KINDS].join(", ")}`);
   }
   nonEmptyString(record.content, "content", MAX_CONTENT_LENGTH);
   nonEmptyString(record.source, "source", 200);
@@ -38,7 +38,7 @@ function validateRecord(record) {
   if (record.tags !== undefined
     && (!Array.isArray(record.tags) || record.tags.length > MAX_TAGS
       || record.tags.some((tag) => typeof tag !== "string" || !tag.trim() || tag.length > 64))) {
-    throw new TypeError(\`tags must be an array of at most \${MAX_TAGS} non-empty strings (64 characters max)\`);
+    throw new TypeError(`tags must be an array of at most ${MAX_TAGS} non-empty strings (64 characters max)`);
   }
 }
 
@@ -67,7 +67,7 @@ export class MemoryStore {
       throw new TypeError("filePath must be a non-empty string");
     }
     this.#filePath = resolve(filePath);
-    this.#lockPath = \`\${this.#filePath}.lock\`;
+    this.#lockPath = `${this.#filePath}.lock`;
   }
 
   async remember(input) {
@@ -102,7 +102,7 @@ export class MemoryStore {
     const candidatePatch = copy(patch);
     const allowed = new Set(["kind", "content", "source", "confidence", "tags"]);
     for (const key of Object.keys(candidatePatch)) {
-      if (!allowed.has(key)) throw new TypeError(\`Cannot revise field: \${key}\`);
+      if (!allowed.has(key)) throw new TypeError(`Cannot revise field: ${key}`);
     }
 
     return this.#serialize(async () => {
@@ -239,7 +239,7 @@ export class MemoryStore {
       try {
         event = JSON.parse(line);
       } catch {
-        throw new Error(\`Memory log is corrupt at line \${index + 1}\`);
+        throw new Error(`Memory log is corrupt at line ${index + 1}`);
       }
       this.#apply(event, index + 1);
     }
@@ -286,7 +286,7 @@ export class MemoryStore {
 
   #apply(event, lineNumber) {
     if (!event || typeof event !== "object" || Array.isArray(event)) {
-      throw new Error(\`Invalid memory event at line \${lineNumber}\`);
+      throw new Error(`Invalid memory event at line ${lineNumber}`);
     }
     if (event.operation === "put") {
       try {
@@ -304,7 +304,7 @@ export class MemoryStore {
         const previous = this.#records.get(event.record.id);
         const expectedRevision = previous ? previous.revision + 1 : 1;
         if (event.record.revision !== expectedRevision) {
-          throw new TypeError(\`revision must be \${expectedRevision}\`);
+          throw new TypeError(`revision must be ${expectedRevision}`);
         }
         if (previous && event.record.createdAt !== previous.createdAt) {
           throw new TypeError("createdAt cannot change between revisions");
@@ -313,7 +313,7 @@ export class MemoryStore {
           throw new TypeError("updatedAt cannot move backwards between revisions");
         }
       } catch (error) {
-        throw new Error(\`Invalid memory record at line \${lineNumber}: \${error.message}\`);
+        throw new Error(`Invalid memory record at line ${lineNumber}: ${error.message}`);
       }
       this.#records.set(event.record.id, copy(event.record));
       return;
@@ -328,13 +328,13 @@ export class MemoryStore {
           throw new TypeError("forget event references an unknown or already forgotten ID");
         }
       } catch (error) {
-        throw new Error(\`Invalid forget event at line \${lineNumber}: \${error.message}\`);
+        throw new Error(`Invalid forget event at line ${lineNumber}: ${error.message}`);
       }
       this.#records.delete(event.id);
       this.#forgotten.add(event.id);
       return;
     }
-    throw new Error(\`Unknown memory operation at line \${lineNumber}\`);
+    throw new Error(`Unknown memory operation at line ${lineNumber}`);
   }
 
   #serialize(task) {
@@ -348,7 +348,7 @@ export class MemoryStore {
 
   async #append(event) {
     await mkdir(dirname(this.#filePath), { recursive: true });
-    await appendFile(this.#filePath, \`\${JSON.stringify(event)}\n\`, {
+    await appendFile(this.#filePath, `${JSON.stringify(event)}\n`, {
       encoding: "utf8", mode: 0o600
     });
     try {
