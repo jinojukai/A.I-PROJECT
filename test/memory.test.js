@@ -346,9 +346,9 @@ test("MemoryStore detects ciphertext tampering", async () => {
     const bytes = Buffer.from(envelope.ciphertext, "base64");
     bytes[0] ^= 1;
     envelope.ciphertext = bytes.toString("base64");
-    await writeFile(filePath, JSON.stringify(envelope) + "\\n");
+    await writeFile(filePath, JSON.stringify(envelope) + "\n");
     const reopened = new MemoryStore({ filePath });
-    await assert.rejects(reopened.list(), /authentication\\/decryption failed/);
+    await assert.rejects(reopened.list(), /authentication\/decryption failed/);
   });
 });
 
@@ -360,7 +360,7 @@ test("MemoryStore migrates legacy plaintext logs to encrypted events", async () 
       source: "test", confidence: 0.8, tags: [], createdAt: timestamp,
       updatedAt: timestamp, revision: 1
     };
-    await writeFile(filePath, JSON.stringify({ operation: "put", record: legacyRecord }) + "\\n");
+    await writeFile(filePath, JSON.stringify({ operation: "put", record: legacyRecord }) + "\n");
     const migrated = new MemoryStore({ filePath });
     assert.equal((await migrated.get(legacyRecord.id)).content, legacyRecord.content);
     const raw = await readFile(filePath, "utf8");
