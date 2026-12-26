@@ -2,15 +2,15 @@
 
 **AURA** is a local-first personal AI project. Its current foundation is event-driven: components respond to explicitly submitted events instead of running an endless background thinking loop.
 
-## Current milestone: Core Foundation + Long-term Memory (0.2.0)
+## Current milestone: Core Foundation + Reliable Long-term Memory (0.3.0)
 
 ### Implemented
 
 - **EventBus**
-  - Subscribe with `on()` and unsubscribe with the returned function.
-  - Subscribe once with `once()`; the callback is guarded against concurrent emits.
-  - Listener failures are isolated and returned as settled results by `emit()`.
-  - Listeners are stored in a `Set`; registering the same function for the same event more than once does not create duplicate subscriptions.
+  - Subscribe with \`on()\` and unsubscribe with the returned function.
+  - Subscribe once with \`once()\`; the callback is guarded against concurrent emits.
+  - Listener failures are isolated and returned as settled results by \`emit()\`.
+  - Listeners are stored in a \`Set\`; registering the same function for the same event more than once does not create duplicate subscriptions.
 - **CognitiveScheduler**
   - Register one handler per event type.
   - Queue submitted events and process them sequentially in submission order.
@@ -24,44 +24,49 @@
   - Does not treat a risk label supplied by an action request as proof that the action is safe.
 - **Long-term MemoryStore**
   - Persists memories in a local append-only JSONL log, with no third-party runtime dependencies.
-  - Supports `fact`, `episode`, `preference`, and `feedback` records.
+  - Supports \`fact\`, \`episode\`, \`preference\`, and \`feedback\` records.
   - Stores provenance, confidence, tags, timestamps, and revision numbers.
-  - Supports retrieval, keyword search, revision, and explicit forgetting (tombstone events).
-  - Serializes complete in-process mutations, including concurrent read-modify-write revisions and forget operations, within one store instance.
+  - Supports retrieval, whole-token keyword search, revision, and explicit forgetting (tombstone events).
+  - Uses an exclusive lock file shared by instances/processes targeting the same memory path; every read and mutation refreshes state while holding that lock.
+  - Reclaims a lock only when its recorded process ID is confirmed absent. Ambiguous or malformed locks fail closed after a bounded wait.
+  - Repairs a malformed final unterminated JSONL fragment as a likely interrupted append; corruption in earlier complete lines remains a hard error.
   - Validates revision progression, canonical ISO timestamps, immutable creation timestamps, and tombstone ordering while replaying the log.
   - Applies restrictive 0600 file permissions on supported systems.
-  - Fails visibly on corrupt log lines, invalid event metadata, and revision gaps instead of silently discarding data.
+  - Fails visibly on corrupt complete log lines, invalid event metadata, and revision gaps instead of silently discarding data.
 - Node.js built-in tests for core behavior and memory persistence.
-- GitHub Actions workflow that runs the test suite on pushes and pull requests targeting `main`.
+- GitHub Actions workflow that runs the test suite on pushes and pull requests targeting \`main\`.
 
 ### Long-term Memory limitations and privacy
 
-- The default memory file is `data/memory/aura-memory.jsonl`; runtime data is excluded from Git by `.gitignore`.
+- The default memory file is \`data/memory/aura-memory.jsonl\`; runtime data is excluded from Git by \`.gitignore\`.
 - The log is **plain text, not encrypted**. File permissions are restricted to the current user on supported systems, but this is not encryption and does not protect against a compromised account or privileged process. Protect the device account and local storage; do not store passwords, authentication tokens, or other secrets in memory.
-- Use one `MemoryStore` instance per file in a running process. Mutations are serialized only within that instance; separate instances or processes writing the same file are not coordinated and can still cause lost updates or log corruption. Do not share one memory file across processes.
+- The lock file coordinates cooperating AURA instances on filesystems that support exclusive file creation and reliable process IDs. Network filesystems, unusual container PID namespaces, forced process termination, and filesystem semantics can affect locking. Keep one writer per memory file where possible; treat lock timeout as a safe failure and investigate the stale lock rather than deleting it blindly.
+- A lock left by a crashed process is reclaimed when the process ID is confirmed absent. If a lock file is malformed or its owner appears alive, the store does not steal it; it times out without writing. PID reuse is a residual limitation of this lightweight lock protocol.
+- Final incomplete JSONL fragments are truncated during recovery. Complete but invalid events and corruption before the last newline are never silently skipped.
 - Forgetting appends a tombstone; it removes the record from the active view but does not securely erase earlier text from the append-only file. Secure erasure/compaction is not implemented.
 - Search is deterministic whole-token keyword matching, not semantic/vector search. No model automatically decides what should be remembered.
 - Confidence is metadata supplied by the caller, not a verified probability or guarantee of truth.
 
 ### Memory Intelligence Layer (initial)
 
-- `MemoryIntelligence.capture()` stores a candidate only after the caller's trusted approval workflow sets `approved: true` and the candidate meets a configurable confidence threshold; otherwise it returns `review_required`. The boolean flag itself is not a security boundary.
-- `MemoryIntelligence.recall()` performs keyword retrieval and deterministic ranking using term coverage, caller-supplied confidence metadata, and recency. Scores are heuristics, not truth probabilities.
-- `MemoryIntelligence.recordFeedback()` appends feedback as a separate memory and never silently rewrites the target record.
+- \`MemoryIntelligence.capture()\` stores a candidate only after the caller's trusted approval workflow sets \`approved: true\` and the candidate meets a configurable confidence threshold; otherwise it returns \`review_required\`. The boolean flag itself is not a security boundary.
+- \`MemoryIntelligence.recall()\` performs keyword retrieval and deterministic ranking using term coverage, caller-supplied confidence metadata, and recency. Scores are heuristics, not truth probabilities.
+- \`MemoryIntelligence.recordFeedback()\` appends feedback as a separate memory and never silently rewrites the target record.
 - This initial layer does not extract memories from raw conversations, call a language model, merge conflicting memories, or automatically forget anything.
-- The layer uses the existing `MemoryStore`; its storage inherits the single-instance, plaintext JSONL, and tombstone limitations described above.
+- The layer uses the existing \`MemoryStore\`; its storage inherits the plaintext JSONL and tombstone limitations described above.
 
 ### Existing core limitations
 
 - The scheduler makes a **shallow** copy of each event. Nested objects and arrays are not made immutable; callers should not mutate them after submission.
 - The scheduler is an in-memory queue. Events are not persisted across process restarts.
-- The EventBus `Set` means duplicate registrations of the same listener function for one event are coalesced.
+- The EventBus \`Set\` means duplicate registrations of the same listener function for one event are coalesced.
 - ApprovalGate evaluates policy; it does not itself prompt a human, execute actions, enforce operating-system permissions, or provide a security sandbox.
 
 ## Not implemented yet
 
 - Language-model connection or adaptive model routing.
 - Automatic memory extraction, semantic retrieval, consolidation, or forgetting policies.
+- Memory encryption, secure deletion/compaction, or a transactional snapshot format.
 - Voice, Discord integration, or a 3D avatar.
 - Computer control or game interaction.
 - A complete human approval and action-execution workflow.
@@ -72,9 +77,9 @@
 
 ## Run tests
 
-```bash
+\`\`\`bash
 npm test
-```
+\`\`\`
 
 No third-party npm packages are required for the current foundation.
 
