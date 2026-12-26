@@ -93,7 +93,6 @@ export class MemoryStore {
    * separately through a trusted secret-storage process.
    */
   async createBackup(backupPath) {
-    await this.#load();
     nonEmptyString(backupPath, "backupPath", 4096);
     const destination = resolve(backupPath);
     if ([this.#filePath, this.#keyPath, this.#lockPath].includes(destination)) {
@@ -101,16 +100,50 @@ export class MemoryStore {
     }
 
     return this.#withFileLock(async () => {
-      await this.#reload();
-      let data;
+      // Check before #reload(): replay currently reads the complete log into memory.
+      let initialInfo;
       try {
-        data = await readFile(this.#filePath);
+        initialInfo = await stat(this.#filePath);
       } catch (error) {
-        if (error.code === "ENOENT") data = Buffer.alloc(0);
-        else throw error;
+        if (error.code !== "ENOENT") throw error;
       }
-      if (data.length > MAX_BACKUP_DATA_BYTES) {
+      if (initialInfo && initialInfo.size > MAX_BACKUP_DATA_BYTES) {
         throw new RangeError("Memory log exceeds the maximum supported backup size");
+      }
+      await this.#ensureKey();
+      await this.#reload();
+
+      // Re-check after replay and use a bounded read so a growing file cannot
+      // cause an unbounded allocation while the cooperative store lock is held.
+      let data = Buffer.alloc(0);
+      let sourceHandle;
+      try {
+        sourceHandle = await open(this.#filePath, "r");
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+      if (sourceHandle) {
+        try {
+          const sourceInfo = await sourceHandle.stat();
+          if (sourceInfo.size > MAX_BACKUP_DATA_BYTES) {
+            throw new RangeError("Memory log exceeds the maximum supported backup size");
+          }
+          const bounded = Buffer.alloc(MAX_BACKUP_DATA_BYTES + 1);
+          let offset = 0;
+          while (offset < bounded.length) {
+            const { bytesRead } = await sourceHandle.read(
+              bounded, offset, bounded.length - offset, offset
+            );
+            if (bytesRead === 0) break;
+            offset += bytesRead;
+          }
+          if (offset > MAX_BACKUP_DATA_BYTES) {
+            throw new RangeError("Memory log exceeds the maximum supported backup size");
+          }
+          data = bounded.subarray(0, offset);
+        } finally {
+          await sourceHandle.close();
+        }
       }
       const payload = {
         format: "AURA-MEMORY-BACKUP",
@@ -180,6 +213,7 @@ export class MemoryStore {
     await mkdir(dirname(destination), { recursive: true });
     const temporaryPath = destination + "." + randomUUID() + ".restore.tmp";
     let handle;
+    let published = false;
     try {
       handle = await open(temporaryPath, "wx", 0o600);
       await handle.writeFile(data);
@@ -194,19 +228,35 @@ export class MemoryStore {
       // link() atomically creates the destination without replacing an existing file.
       // The staging file is in the same directory, so both paths share a filesystem.
       await link(temporaryPath, destination);
+      published = true;
+      let directorySynced = process.platform === "win32";
       if (process.platform !== "win32") {
         const directoryHandle = await open(dirname(destination), "r");
         try {
           await directoryHandle.sync();
+          directorySynced = true;
         } finally {
           await directoryHandle.close();
         }
       }
-      await unlink(temporaryPath);
-      return { filePath: destination, bytes: data.length, sha256: backup.sha256 };
+      // Once link() succeeds the restore is committed. Staging cleanup is
+      // best-effort; it must not turn a successful publication into a failure.
+      await unlink(temporaryPath).catch(() => {});
+      return {
+        filePath: destination, bytes: data.length, sha256: backup.sha256,
+        directorySynced
+      };
     } catch (error) {
       await handle?.close().catch(() => {});
       await unlink(temporaryPath).catch(() => {});
+      if (published) {
+        // The destination is already visible. Report the committed restore and
+        // expose the durability uncertainty instead of falsely reporting failure.
+        return {
+          filePath: destination, bytes: data.length, sha256: backup.sha256,
+          directorySynced: false, durabilityWarning: error.message
+        };
+      }
       throw error;
     }
   }
