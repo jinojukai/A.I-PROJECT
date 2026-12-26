@@ -538,6 +538,29 @@ test("MemoryStore rejects oversized backup files before parsing", async () => {
   }
 });
 
+test("MemoryStore rejects key files that are not exactly 32 bytes", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "aura-memory-key-size-"));
+  const filePath = join(directory, "memory.jsonl");
+  const backupPath = join(directory, "memory.backup.json");
+  const restoredPath = join(directory, "restored.jsonl");
+  const keyPath = filePath + ".key";
+  try {
+    const store = new MemoryStore({ filePath });
+    await store.remember({ kind: "fact", content: "key size validation", source: "test" });
+    await store.createBackup(backupPath);
+
+    await writeFile(keyPath, Buffer.alloc(33));
+    await assert.rejects(new MemoryStore({ filePath }).list(),
+      /Memory encryption key must be exactly 32 bytes/);
+    await assert.rejects(MemoryStore.restoreBackup({
+      backupPath, filePath: restoredPath, keyFilePath: keyPath
+    }), /Memory encryption key must be exactly 32 bytes/);
+    await assert.rejects(readFile(restoredPath), { code: "ENOENT" });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("MemoryStore restore refuses to overwrite an existing destination", async () => {
   const directory = await mkdtemp(join(tmpdir(), "aura-memory-backup-existing-"));
   const filePath = join(directory, "memory.jsonl");
