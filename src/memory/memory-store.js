@@ -1,10 +1,12 @@
-import { chmod, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { chmod, link, mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
 const MEMORY_KINDS = new Set(["fact", "episode", "preference", "feedback"]);
 const MAX_CONTENT_LENGTH = 10_000;
+const MAX_BACKUP_DATA_BYTES = 64 * 1024 * 1024;
+const MAX_BACKUP_FILE_BYTES = 96 * 1024 * 1024;
 const MAX_TAGS = 32;
 const LOCK_TIMEOUT_MS = 10_000;
 const LOCK_RETRY_MS = 25;
@@ -107,6 +109,9 @@ export class MemoryStore {
         if (error.code === "ENOENT") data = Buffer.alloc(0);
         else throw error;
       }
+      if (data.length > MAX_BACKUP_DATA_BYTES) {
+        throw new RangeError("Memory log exceeds the maximum supported backup size");
+      }
       const payload = {
         format: "AURA-MEMORY-BACKUP",
         version: 1,
@@ -145,18 +150,27 @@ export class MemoryStore {
     const destination = resolve(filePath);
     const keyPath = resolve(keyFilePath ?? destination + ".key");
     if (source === destination || source === keyPath || destination === keyPath
-      || destination + ".lock" === keyPath) {
+      || destination + ".lock" === keyPath || source === destination + ".lock") {
       throw new TypeError("Backup, memory, and key paths must be different");
     }
 
+    const backupInfo = await stat(source);
+    if (backupInfo.size > MAX_BACKUP_FILE_BYTES) {
+      throw new RangeError("AURA memory backup file exceeds the maximum supported size");
+    }
     const backup = JSON.parse(await readFile(source, "utf8"));
     if (!backup || backup.format !== "AURA-MEMORY-BACKUP" || backup.version !== 1
       || typeof backup.data !== "string" || typeof backup.sha256 !== "string"
       || !isCanonicalTimestamp(backup.createdAt)) {
       throw new Error("Unsupported or malformed AURA memory backup");
     }
+    const maxEncodedLength = Math.ceil(MAX_BACKUP_DATA_BYTES / 3) * 4;
+    if (backup.data.length > maxEncodedLength) {
+      throw new RangeError("AURA memory backup payload exceeds the maximum supported size");
+    }
     const data = Buffer.from(backup.data, "base64");
-    if (data.toString("base64") !== backup.data
+    if (data.length > MAX_BACKUP_DATA_BYTES
+      || data.toString("base64") !== backup.data
       || createHash("sha256").update(data).digest("hex") !== backup.sha256) {
       throw new Error("AURA memory backup checksum verification failed");
     }
@@ -164,22 +178,35 @@ export class MemoryStore {
     if (key.length !== 32) throw new Error("The matching 32-byte memory key is required");
 
     await mkdir(dirname(destination), { recursive: true });
+    const temporaryPath = destination + "." + randomUUID() + ".restore.tmp";
     let handle;
-    let created = false;
     try {
-      handle = await open(destination, "wx", 0o600);
-      created = true;
+      handle = await open(temporaryPath, "wx", 0o600);
       await handle.writeFile(data);
       await handle.sync();
       await handle.close();
       handle = undefined;
-      if (process.platform !== "win32") await chmod(destination, 0o600);
-      const restored = new MemoryStore({ filePath: destination, keyFilePath: keyPath });
-      await restored.list({ limit: 1 });
+
+      // Validate the complete encrypted log before making the destination visible.
+      const verifier = new MemoryStore({ filePath: temporaryPath, keyFilePath: keyPath });
+      await verifier.list({ limit: 1 });
+
+      // link() atomically creates the destination without replacing an existing file.
+      // The staging file is in the same directory, so both paths share a filesystem.
+      await link(temporaryPath, destination);
+      if (process.platform !== "win32") {
+        const directoryHandle = await open(dirname(destination), "r");
+        try {
+          await directoryHandle.sync();
+        } finally {
+          await directoryHandle.close();
+        }
+      }
+      await unlink(temporaryPath);
       return { filePath: destination, bytes: data.length, sha256: backup.sha256 };
     } catch (error) {
       await handle?.close().catch(() => {});
-      if (created) await unlink(destination).catch(() => {});
+      await unlink(temporaryPath).catch(() => {});
       throw error;
     }
   }
