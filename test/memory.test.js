@@ -82,7 +82,7 @@ test("MemoryStore returns defensive copies", async () => {
 
 test("MemoryStore reports corrupt logs instead of silently skipping data", async () => {
   await withStore(async (_store, filePath) => {
-    await writeFile(filePath, '{"operation":"broken"}\nnot-json\n');
+    await writeFile(filePath, "\nnot-json\n");
     const reopened = new MemoryStore({ filePath });
     await assert.rejects(reopened.list(), /corrupt at line 2/);
   });
