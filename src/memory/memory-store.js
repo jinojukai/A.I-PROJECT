@@ -165,8 +165,10 @@ export class MemoryStore {
 
     await mkdir(dirname(destination), { recursive: true });
     let handle;
+    let created = false;
     try {
       handle = await open(destination, "wx", 0o600);
+      created = true;
       await handle.writeFile(data);
       await handle.sync();
       await handle.close();
@@ -177,8 +179,7 @@ export class MemoryStore {
       return { filePath: destination, bytes: data.length, sha256: backup.sha256 };
     } catch (error) {
       await handle?.close().catch(() => {});
-      await unlink(destination).catch(() => {});
-      await unlink(destination + ".lock").catch(() => {});
+      if (created) await unlink(destination).catch(() => {});
       throw error;
     }
   }
