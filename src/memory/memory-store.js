@@ -1,4 +1,4 @@
-import { appendFile, chmod, mkdir, open, readFile, unlink } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -354,9 +354,13 @@ export class MemoryStore {
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
-    await appendFile(this.#filePath, `${JSON.stringify(event)}\n`, {
-      encoding: "utf8", mode: 0o600
-    });
+    const handle = await open(this.#filePath, "a", 0o600);
+    try {
+      await handle.writeFile(`${JSON.stringify(event)}\n`, "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     this.#apply(event, "new");
   }
 
