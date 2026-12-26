@@ -16,6 +16,7 @@
   - Queue submitted events and process them sequentially in submission order.
   - Return a result for unhandled event types and reject the individual event promise if its handler throws.
   - Snapshot the event's top-level properties when it is submitted.
+  - Return registration-specific unsubscribe functions; an old disposer cannot remove a replacement handler.
 - **ApprovalGate**
   - Uses a trusted application-supplied policy callback.
   - Fails closed by default: without an allowing policy, an action requires approval.
@@ -26,7 +27,7 @@
   - Stores provenance, confidence, tags, timestamps, and revision numbers.
   - Supports retrieval, keyword search, revision, and explicit forgetting (tombstone events).
   - Serializes complete in-process mutations, including concurrent read-modify-write revisions and forget operations, within one store instance.
-  - Validates revision progression and immutable creation timestamps while replaying the log.
+  - Validates revision progression, canonical ISO timestamps, immutable creation timestamps, and tombstone ordering while replaying the log.
   - Applies restrictive 0600 file permissions on supported systems.
   - Fails visibly on corrupt log lines, invalid event metadata, and revision gaps instead of silently discarding data.
 - Node.js built-in tests for core behavior and memory persistence.
