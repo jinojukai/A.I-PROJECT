@@ -115,8 +115,8 @@ export class MemoryIntelligence {
   }
 
   async recordFeedback({ memoryId, signal, note = "" } = {}) {
-    if (typeof memoryId !== "string" || !memoryId.trim()) {
-      throw new TypeError("memoryId must be a non-empty string");
+    if (typeof memoryId !== "string" || !memoryId.trim() || memoryId.length > 100) {
+      throw new TypeError("memoryId must be a non-empty string of at most 100 characters");
     }
     if (!FEEDBACK_SIGNALS.has(signal)) {
       throw new TypeError("signal must be helpful, unhelpful, or outdated");
@@ -130,7 +130,7 @@ export class MemoryIntelligence {
       + (note.trim() ? ": " + note.trim() : "");
     const feedback = await this.#store.remember({
       kind: "feedback", content, source: "memory-intelligence",
-      confidence: 1, tags: ["memory-feedback", signal, memoryId]
+      confidence: 1, tags: ["memory-feedback", signal]
     });
     return { status: "recorded", feedback, targetId: memoryId };
   }
