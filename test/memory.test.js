@@ -135,7 +135,7 @@ test("MemoryStore rejects invalid revision sequences in the log", async () => {
       confidence: 0.7, tags: [], createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(), revision: 2
     };
-    await writeFile(filePath, `${JSON.stringify({ operation: "put", record })}\\n`);
+    await writeFile(filePath, `${JSON.stringify({ operation: "put", record })}\n`);
     const reopened = new MemoryStore({ filePath });
     await assert.rejects(reopened.list(), /revision must be 1/);
   });
@@ -149,6 +149,6 @@ test("MemoryStore enforces restrictive file permissions on supported systems", a
   const { stat } = await import("node:fs/promises");
   await withStore(async (store, filePath) => {
     await store.remember({ kind: "fact", content: "private", source: "test" });
-    assert.equal((stat && (await stat(filePath)).mode & 0o777), 0o600);
+    assert.equal((await stat(filePath)).mode & 0o777, 0o600);
   });
 });
