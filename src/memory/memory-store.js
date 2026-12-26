@@ -50,9 +50,9 @@ function copy(record) {
  * Append-only local JSONL store with an exclusive lock file.
  *
  * Reads and mutations refresh the in-memory view while holding the same
- * cross-process lock. A dead owner's lock is reclaimed after checking its PID.
- * Malformed/live lock files fail closed after a bounded wait. The log is plain
- * text, not encrypted; tombstones do not physically erase prior log entries.
+ * cross-process lock. Existing locks are never stolen automatically; a stale
+ * lock requires verified manual cleanup. The log is plain text, not encrypted;
+ * tombstones do not physically erase prior log entries.
  */
 export class MemoryStore {
   #filePath;
