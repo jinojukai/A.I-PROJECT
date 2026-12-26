@@ -161,7 +161,7 @@ test("MemoryStore rejects non-canonical timestamps in replayed records", async (
       confidence: 0.7, tags: [], createdAt: 0,
       updatedAt: new Date().toISOString(), revision: 1
     };
-    await writeFile(filePath, `${JSON.stringify({ operation: "put", record })}\\n`);
+    await writeFile(filePath, `${JSON.stringify({ operation: "put", record })}\n`);
     const reopened = new MemoryStore({ filePath });
     await assert.rejects(reopened.list(), /invalid record metadata/);
   });
@@ -173,7 +173,7 @@ test("MemoryStore rejects tombstones for unknown IDs", async () => {
       operation: "forget", id: "never-existed",
       at: new Date().toISOString()
     };
-    await writeFile(filePath, `${JSON.stringify(event)}\\n`);
+    await writeFile(filePath, `${JSON.stringify(event)}\n`);
     const reopened = new MemoryStore({ filePath });
     await assert.rejects(reopened.list(), /unknown or already forgotten ID/);
   });
@@ -192,7 +192,7 @@ test("MemoryStore rejects recreating an ID after a tombstone", async () => {
       { operation: "forget", id: record.id, at: timestamp },
       { operation: "put", record }
     ];
-    await writeFile(filePath, events.map((event) => JSON.stringify(event)).join("\\n") + "\\n");
+    await writeFile(filePath, events.map((event) => JSON.stringify(event)).join("\n") + "\n");
     const reopened = new MemoryStore({ filePath });
     await assert.rejects(reopened.list(), /forgotten memory ID cannot be recreated/);
   });
