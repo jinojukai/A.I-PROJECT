@@ -1,0 +1,5 @@
+# Runtime data can contain private user memories.
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
