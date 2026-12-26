@@ -25,16 +25,18 @@
   - Supports `fact`, `episode`, `preference`, and `feedback` records.
   - Stores provenance, confidence, tags, timestamps, and revision numbers.
   - Supports retrieval, keyword search, revision, and explicit forgetting (tombstone events).
-  - Serializes concurrent writes made through one store instance.
-  - Fails visibly on corrupt log lines instead of silently discarding data.
+  - Serializes complete in-process mutations, including concurrent read-modify-write revisions and forget operations, within one store instance.
+  - Validates revision progression and immutable creation timestamps while replaying the log.
+  - Applies restrictive 0600 file permissions on supported systems.
+  - Fails visibly on corrupt log lines, invalid event metadata, and revision gaps instead of silently discarding data.
 - Node.js built-in tests for core behavior and memory persistence.
 - GitHub Actions workflow that runs the test suite on pushes and pull requests targeting `main`.
 
 ### Long-term Memory limitations and privacy
 
 - The default memory file is `data/memory/aura-memory.jsonl`; runtime data is excluded from Git by `.gitignore`.
-- The log is **plain text, not encrypted**. Protect the device account and local storage; do not store passwords, authentication tokens, or other secrets in memory.
-- Use one `MemoryStore` instance per file in a running process. The current implementation does not coordinate writes across multiple processes.
+- The log is **plain text, not encrypted**. File permissions are restricted to the current user on supported systems, but this is not encryption and does not protect against a compromised account or privileged process. Protect the device account and local storage; do not store passwords, authentication tokens, or other secrets in memory.
+- Use one `MemoryStore` instance per file in a running process. Mutations are serialized only within that instance; separate instances or processes writing the same file are not coordinated and can still cause lost updates or log corruption. Do not share one memory file across processes.
 - Forgetting appends a tombstone; it removes the record from the active view but does not securely erase earlier text from the append-only file. Secure erasure/compaction is not implemented.
 - Search is deterministic keyword matching, not semantic/vector search. No model automatically decides what should be remembered.
 - Confidence is metadata supplied by the caller, not a verified probability or guarantee of truth.
