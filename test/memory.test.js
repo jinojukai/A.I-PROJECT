@@ -503,6 +503,24 @@ test("MemoryStore rejects a backup with recomputed checksum but invalid AES-GCM 
   }
 });
 
+test("MemoryStore rejects an oversized memory log before replaying it", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "aura-memory-log-large-"));
+  const filePath = join(directory, "memory.jsonl");
+  const backupPath = join(directory, "memory.backup.json");
+  try {
+    const handle = await open(filePath, "w");
+    await handle.truncate(64 * 1024 * 1024 + 1);
+    await handle.close();
+    const store = new MemoryStore({ filePath });
+    await assert.rejects(store.createBackup(backupPath), /exceeds the maximum supported backup size/);
+    await assert.rejects(readFile(backupPath), { code: "ENOENT" });
+    // The size guard runs before initialization and must not create a key.
+    await assert.rejects(readFile(filePath + ".key"), { code: "ENOENT" });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("MemoryStore rejects oversized backup files before parsing", async () => {
   const directory = await mkdtemp(join(tmpdir(), "aura-memory-backup-large-"));
   const backupPath = join(directory, "oversized.backup.json");
