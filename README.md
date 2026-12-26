@@ -28,7 +28,7 @@
   - Stores provenance, confidence, tags, timestamps, and revision numbers.
   - Supports retrieval, whole-token keyword search, revision, and explicit forgetting (tombstone events).
   - Uses an exclusive lock file shared by instances/processes targeting the same memory path; every read and mutation refreshes state while holding that lock.
-  - Reclaims a lock only when its recorded process ID is confirmed absent. Ambiguous or malformed locks fail closed after a bounded wait.
+  - Never steals an existing lock automatically: live, stale, or malformed locks fail closed after a bounded wait. If a process crashes while holding the lock, an operator must verify that no writer is active before removing the stale `.lock` file.
   - Repairs a malformed final unterminated JSONL fragment as a likely interrupted append; corruption in earlier complete lines remains a hard error.
   - Validates revision progression, canonical ISO timestamps, immutable creation timestamps, and tombstone ordering while replaying the log.
   - Applies restrictive 0600 file permissions on supported systems.
@@ -41,7 +41,7 @@
 - The default memory file is \`data/memory/aura-memory.jsonl\`; runtime data is excluded from Git by \`.gitignore\`.
 - The log is **plain text, not encrypted**. File permissions are restricted to the current user on supported systems, but this is not encryption and does not protect against a compromised account or privileged process. Protect the device account and local storage; do not store passwords, authentication tokens, or other secrets in memory.
 - The lock file coordinates cooperating AURA instances on filesystems that support exclusive file creation and reliable process IDs. Network filesystems, unusual container PID namespaces, forced process termination, and filesystem semantics can affect locking. Keep one writer per memory file where possible; treat lock timeout as a safe failure and investigate the stale lock rather than deleting it blindly.
-- A lock left by a crashed process is reclaimed when the process ID is confirmed absent. If a lock file is malformed or its owner appears alive, the store does not steal it; it times out without writing. PID reuse is a residual limitation of this lightweight lock protocol.
+- A lock left by a crashed process is not reclaimed automatically. After confirming that no AURA process is using the file, an operator must remove the adjacent `.lock` file; otherwise the store times out without writing. This conservative behavior avoids unsafe lock-stealing races in a lightweight cross-platform lock protocol.
 - Final incomplete JSONL fragments are truncated during recovery. Complete but invalid events and corruption before the last newline are never silently skipped.
 - Forgetting appends a tombstone; it removes the record from the active view but does not securely erase earlier text from the append-only file. Secure erasure/compaction is not implemented.
 - Search is deterministic whole-token keyword matching, not semantic/vector search. No model automatically decides what should be remembered.
