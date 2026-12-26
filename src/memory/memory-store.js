@@ -1,0 +1,227 @@
+import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+
+const MEMORY_KINDS = new Set(["fact", "episode", "preference", "feedback"]);
+const MAX_CONTENT_LENGTH = 10_000;
+const MAX_TAGS = 32;
+
+function nonEmptyString(value, field, maxLength = 500) {
+  if (typeof value !== "string" || !value.trim() || value.length > maxLength) {
+    throw new TypeError(`${field} must be a non-empty string of at most ${maxLength} characters`);
+  }
+  return value.trim();
+}
+
+function validateRecord(record) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
+    throw new TypeError("memory must be an object");
+  }
+  if (!MEMORY_KINDS.has(record.kind)) {
+    throw new TypeError(`kind must be one of: ${[...MEMORY_KINDS].join(", ")}`);
+  }
+  nonEmptyString(record.content, "content", MAX_CONTENT_LENGTH);
+  nonEmptyString(record.source, "source", 200);
+  if (record.confidence !== undefined
+    && (typeof record.confidence !== "number" || !Number.isFinite(record.confidence)
+      || record.confidence < 0 || record.confidence > 1)) {
+    throw new TypeError("confidence must be a number between 0 and 1");
+  }
+  if (record.tags !== undefined
+    && (!Array.isArray(record.tags) || record.tags.length > MAX_TAGS
+      || record.tags.some((tag) => typeof tag !== "string" || !tag.trim() || tag.length > 64))) {
+    throw new TypeError(`tags must be an array of at most ${MAX_TAGS} non-empty strings (64 characters max)`);
+  }
+}
+
+function copy(record) {
+  return structuredClone(record);
+}
+
+/**
+ * Append-only, local JSONL memory store.
+ *
+ * Use one MemoryStore instance per file in a running process. The append log
+ * preserves revisions and forget events; it is not encrypted and is not a
+ * cross-process locking mechanism.
+ */
+export class MemoryStore {
+  #filePath;
+  #records = new Map();
+  #loadPromise;
+  #writeQueue = Promise.resolve();
+
+  constructor({ filePath = "data/memory/aura-memory.jsonl" } = {}) {
+    if (typeof filePath !== "string" || !filePath.trim()) {
+      throw new TypeError("filePath must be a non-empty string");
+    }
+    this.#filePath = resolve(filePath);
+  }
+
+  async remember(input) {
+    await this.#load();
+    validateRecord(input);
+    const now = new Date().toISOString();
+    const record = {
+      id: randomUUID(),
+      kind: input.kind,
+      content: input.content.trim(),
+      source: input.source.trim(),
+      confidence: input.confidence ?? 0.7,
+      tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()))],
+      createdAt: now,
+      updatedAt: now,
+      revision: 1
+    };
+    await this.#append({ operation: "put", record });
+    return copy(record);
+  }
+
+  async revise(id, patch) {
+    await this.#load();
+    nonEmptyString(id, "id", 100);
+    if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+      throw new TypeError("patch must be an object");
+    }
+    const current = this.#records.get(id);
+    if (!current) return null;
+
+    const allowed = new Set(["kind", "content", "source", "confidence", "tags"]);
+    for (const key of Object.keys(patch)) {
+      if (!allowed.has(key)) throw new TypeError(`Cannot revise field: ${key}`);
+    }
+    const next = {
+      ...current,
+      ...patch,
+      content: patch.content === undefined ? current.content : patch.content.trim(),
+      source: patch.source === undefined ? current.source : patch.source.trim(),
+      tags: patch.tags === undefined ? [...current.tags] : [...new Set(patch.tags.map((tag) => tag.trim()))],
+      updatedAt: new Date().toISOString(),
+      revision: current.revision + 1
+    };
+    validateRecord(next);
+    await this.#append({ operation: "put", record: next });
+    return copy(next);
+  }
+
+  async forget(id) {
+    await this.#load();
+    nonEmptyString(id, "id", 100);
+    if (!this.#records.has(id)) return false;
+    await this.#append({ operation: "forget", id, at: new Date().toISOString() });
+    return true;
+  }
+
+  async get(id) {
+    await this.#load();
+    const record = this.#records.get(id);
+    return record ? copy(record) : null;
+  }
+
+  async list({ kind, limit = 100 } = {}) {
+    await this.#load();
+    this.#validateFilter(kind, limit);
+    return [...this.#records.values()]
+      .filter((record) => !kind || record.kind === kind)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, limit)
+      .map(copy);
+  }
+
+  async search(query, { kind, limit = 20 } = {}) {
+    await this.#load();
+    nonEmptyString(query, "query", 500);
+    this.#validateFilter(kind, limit);
+    const terms = [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? [])];
+    if (terms.length === 0) return [];
+
+    return [...this.#records.values()]
+      .filter((record) => !kind || record.kind === kind)
+      .map((record) => {
+        const haystack = [record.content, record.source, ...record.tags]
+          .join(" ").toLocaleLowerCase();
+        const score = terms.reduce((total, term) => total + (haystack.includes(term) ? 1 : 0), 0);
+        return { record, score };
+      })
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score
+        || b.record.updatedAt.localeCompare(a.record.updatedAt))
+      .slice(0, limit)
+      .map(({ record }) => copy(record));
+  }
+
+  async #load() {
+    if (!this.#loadPromise) {
+      this.#loadPromise = (async () => {
+        let contents;
+        try {
+          contents = await readFile(this.#filePath, "utf8");
+        } catch (error) {
+          if (error.code === "ENOENT") return;
+          throw error;
+        }
+
+        const lines = contents.split("\n");
+        for (let index = 0; index < lines.length; index += 1) {
+          const line = lines[index].trim();
+          if (!line) continue;
+          let event;
+          try {
+            event = JSON.parse(line);
+          } catch {
+            throw new Error(`Memory log is corrupt at line ${index + 1}`);
+          }
+          this.#apply(event, index + 1);
+        }
+      })();
+    }
+    return this.#loadPromise;
+  }
+
+  #apply(event, lineNumber) {
+    if (!event || typeof event !== "object") {
+      throw new Error(`Invalid memory event at line ${lineNumber}`);
+    }
+    if (event.operation === "put") {
+      try {
+        validateRecord(event.record);
+        nonEmptyString(event.record.id, "id", 100);
+        if (!Number.isInteger(event.record.revision) || event.record.revision < 1
+          || Number.isNaN(Date.parse(event.record.createdAt))
+          || Number.isNaN(Date.parse(event.record.updatedAt))) {
+          throw new TypeError("invalid record metadata");
+        }
+      } catch (error) {
+        throw new Error(`Invalid memory record at line ${lineNumber}: ${error.message}`);
+      }
+      this.#records.set(event.record.id, copy(event.record));
+      return;
+    }
+    if (event.operation === "forget" && typeof event.id === "string") {
+      this.#records.delete(event.id);
+      return;
+    }
+    throw new Error(`Unknown memory operation at line ${lineNumber}`);
+  }
+
+  #append(event) {
+    const operation = this.#writeQueue.then(async () => {
+      await mkdir(dirname(this.#filePath), { recursive: true });
+      await appendFile(this.#filePath, `${JSON.stringify(event)}\n`, { encoding: "utf8", mode: 0o600 });
+      this.#apply(event, "new");
+    });
+    this.#writeQueue = operation.catch(() => {});
+    return operation;
+  }
+
+  #validateFilter(kind, limit) {
+    if (kind !== undefined && !MEMORY_KINDS.has(kind)) {
+      throw new TypeError("kind is not a supported memory kind");
+    }
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+      throw new TypeError("limit must be an integer between 1 and 1000");
+    }
+  }
+}
+
+export { MEMORY_KINDS };
