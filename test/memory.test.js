@@ -197,3 +197,24 @@ test("MemoryStore rejects recreating an ID after a tombstone", async () => {
     await assert.rejects(reopened.list(), /forgotten memory ID cannot be recreated/);
   });
 });
+
+
+test("MemoryStore matches complete tokens instead of substrings", async () => {
+  await withStore(async (store) => {
+    await store.remember({ kind: "fact", content: "cartography is useful", source: "test" });
+    assert.equal((await store.search("art")).length, 0);
+    assert.equal((await store.search("cartography")).length, 1);
+  });
+});
+
+test("MemoryStore rejects updated timestamps that move backwards", async () => {
+  await withStore(async (_store, filePath) => {
+    const createdAt = "2026-12-20T00:00:00.000Z";
+    const first = { id: "time-check", kind: "fact", content: "x", source: "test",
+      confidence: 0.7, tags: [], createdAt, updatedAt: "2026-12-25T00:00:00.000Z", revision: 1 };
+    const second = { ...first, updatedAt: "2026-12-24T00:00:00.000Z", revision: 2 };
+    await writeFile(filePath, [first, second].map(record => JSON.stringify({ operation: "put", record })).join("\\n") + "\\n");
+    const reopened = new MemoryStore({ filePath });
+    await assert.rejects(reopened.list(), /updatedAt cannot move backwards/);
+  });
+});
