@@ -24,7 +24,7 @@ test("MemoryStore retries initialization after a transient filesystem failure", 
     // A regular file where the parent directory should be makes mkdir fail.
     await writeFile(blockedDirectory, "temporary obstruction");
     const store = new MemoryStore({ filePath });
-    await assert.rejects(store.list(), /ENOTDIR|not a directory/i);
+    await assert.rejects(store.list(), /EEXIST|ENOTDIR|not a directory|file already exists/i);
 
     // Repair the filesystem condition and retry using the same store instance.
     await unlink(blockedDirectory);
