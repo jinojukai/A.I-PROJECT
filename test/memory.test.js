@@ -285,7 +285,7 @@ test("independent Node processes coordinate writes to the same memory file", asy
       "await Promise.all(Array.from({ length: 6 }, (_, index) => store.remember({",
       "  kind: 'episode', content: 'child-' + process.pid + '-' + index, source: 'child-process'",
       "})));"
-    ].join("\\n");
+    ].join("\n");
 
     const children = Array.from({ length: 3 }, () => new Promise((resolve, reject) => {
       const child = spawn(process.execPath, ["--input-type=module", "-e", childCode, filePath], {
@@ -303,7 +303,7 @@ test("independent Node processes coordinate writes to the same memory file", asy
     assert.equal(records.length, 18);
     assert.equal(new Set(records.map((record) => record.id)).size, 18);
     assert.equal(new Set(records.map((record) => record.content)).size, 18);
-    const lines = (await readFile(filePath, "utf8")).trim().split("\\n");
+    const lines = (await readFile(filePath, "utf8")).trim().split("\n");
     assert.equal(lines.length, 18);
     for (const line of lines) assert.doesNotThrow(() => JSON.parse(line));
   });
