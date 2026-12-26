@@ -93,7 +93,7 @@ export class MemoryIntelligence {
 
     return candidates.map((memory) => {
       const haystackTerms = new Set([memory.content, memory.source, ...(memory.tags ?? [])]
-        .join(" ").toLocaleLowerCase().match(/[\\p{L}\\p{N}_-]+/gu) ?? []);
+        .join(" ").toLocaleLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? []);
       const matchedTerms = terms.filter((term) => haystackTerms.has(term));
       const coverage = matchedTerms.length / terms.length;
       const confidence = memory.confidence ?? 0.7;
