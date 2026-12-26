@@ -140,3 +140,35 @@ test("CognitiveScheduler continues processing after a handler failure", async ()
     output: "continued"
   });
 });
+
+
+test("CognitiveScheduler stale disposer cannot remove a replacement handler", async () => {
+  const scheduler = new CognitiveScheduler();
+  const firstHandler = () => "first";
+  const disposeFirst = scheduler.register("replaceable", firstHandler);
+  assert.equal(disposeFirst(), true);
+
+  const secondHandler = () => "second";
+  const disposeSecond = scheduler.register("replaceable", secondHandler);
+  assert.equal(disposeFirst(), false);
+  assert.deepEqual(await scheduler.process({ type: "replaceable" }), {
+    handled: true,
+    output: "second"
+  });
+  assert.equal(disposeSecond(), true);
+});
+
+test("CognitiveScheduler stale disposer cannot remove same function re-registered", async () => {
+  const scheduler = new CognitiveScheduler();
+  const handler = () => "still registered";
+  const disposeOld = scheduler.register("same-function", handler);
+  disposeOld();
+  const disposeNew = scheduler.register("same-function", handler);
+
+  assert.equal(disposeOld(), false);
+  assert.deepEqual(await scheduler.process({ type: "same-function" }), {
+    handled: true,
+    output: "still registered"
+  });
+  assert.equal(disposeNew(), true);
+});
