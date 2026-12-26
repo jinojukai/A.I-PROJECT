@@ -114,7 +114,8 @@ export class MemoryStore {
         tags: candidatePatch.tags === undefined ? [...current.tags]
           : Array.isArray(candidatePatch.tags) ? [...new Set(candidatePatch.tags.map((tag) => typeof tag === "string" ? tag.trim() : tag))]
             : candidatePatch.tags,
-        updatedAt: new Date().toISOString(),
+        // Keep revision timestamps monotonic even if the system clock moves backwards.
+        updatedAt: new Date(Math.max(Date.now(), Date.parse(current.updatedAt))).toISOString(),
         revision: current.revision + 1
       };
       validateRecord(next);
