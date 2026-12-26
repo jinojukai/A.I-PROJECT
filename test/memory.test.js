@@ -213,7 +213,7 @@ test("MemoryStore rejects updated timestamps that move backwards", async () => {
     const first = { id: "time-check", kind: "fact", content: "x", source: "test",
       confidence: 0.7, tags: [], createdAt, updatedAt: "2026-12-25T00:00:00.000Z", revision: 1 };
     const second = { ...first, updatedAt: "2026-12-24T00:00:00.000Z", revision: 2 };
-    await writeFile(filePath, [first, second].map(record => JSON.stringify({ operation: "put", record })).join("\\n") + "\\n");
+    await writeFile(filePath, [first, second].map(record => JSON.stringify({ operation: "put", record })).join("\n") + "\n");
     const reopened = new MemoryStore({ filePath });
     await assert.rejects(reopened.list(), /updatedAt cannot move backwards/);
   });
