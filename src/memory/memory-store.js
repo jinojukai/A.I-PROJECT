@@ -248,21 +248,22 @@ export class MemoryStore {
   async #withFileLock(task) {
     await mkdir(dirname(this.#filePath), { recursive: true });
     const startedAt = Date.now();
+    let lockHandle;
 
     while (true) {
-      let handle;
       try {
-        handle = await open(this.#lockPath, "wx", 0o600);
-        await handle.writeFile(JSON.stringify({
+        lockHandle = await open(this.#lockPath, "wx", 0o600);
+        await lockHandle.writeFile(JSON.stringify({
           pid: process.pid,
           owner: randomUUID(),
           createdAt: new Date().toISOString()
         }));
-        await handle.sync();
+        await lockHandle.sync();
         break;
       } catch (error) {
-        if (handle) {
-          await handle.close().catch(() => {});
+        if (lockHandle) {
+          await lockHandle.close().catch(() => {});
+          lockHandle = undefined;
           await unlink(this.#lockPath).catch(() => {});
         } else if (error.code !== "EEXIST") {
           throw error;
@@ -279,7 +280,7 @@ export class MemoryStore {
     try {
       return await task();
     } finally {
-      await handle.close();
+      await lockHandle.close();
       await unlink(this.#lockPath);
     }
   }
