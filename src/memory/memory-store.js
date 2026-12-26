@@ -269,7 +269,6 @@ export class MemoryStore {
         }
 
         if (error.code !== "EEXIST") throw error;
-        await this.#reclaimDeadLock();
         if (Date.now() - startedAt >= LOCK_TIMEOUT_MS) {
           throw new Error("Timed out waiting for the memory file lock; no write was attempted");
         }
@@ -282,24 +281,6 @@ export class MemoryStore {
     } finally {
       await handle.close();
       await unlink(this.#lockPath);
-    }
-  }
-
-  async #reclaimDeadLock() {
-    let lock;
-    try {
-      lock = JSON.parse(await readFile(this.#lockPath, "utf8"));
-    } catch (error) {
-      if (error.code === "ENOENT") return;
-      // A partially written or malformed lock is ambiguous; never steal it.
-      return;
-    }
-    if (!Number.isSafeInteger(lock.pid) || lock.pid < 1) return;
-
-    try {
-      process.kill(lock.pid, 0);
-    } catch (error) {
-      if (error.code === "ESRCH") await unlink(this.#lockPath).catch(() => {});
     }
   }
 
