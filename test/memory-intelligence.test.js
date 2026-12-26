@@ -122,3 +122,11 @@ test("punctuation-only recall queries return no results", async () => {
   const result = await new MemoryIntelligence({ store: createStore() }).recall("?!...");
   assert.deepEqual(result, []);
 });
+
+
+test("recall matches complete tokens instead of substrings", async () => {
+  const store = createStore([{ id: "cartography", kind: "fact", content: "cartography is useful",
+    source: "user", confidence: 0.9, tags: [], updatedAt: "2026-12-25T00:00:00.000Z" }]);
+  const results = await new MemoryIntelligence({ store }).recall("art");
+  assert.deepEqual(results, []);
+});
