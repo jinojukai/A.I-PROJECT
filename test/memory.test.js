@@ -218,3 +218,19 @@ test("MemoryStore rejects updated timestamps that move backwards", async () => {
     await assert.rejects(reopened.list(), /updatedAt cannot move backwards/);
   });
 });
+
+
+test("MemoryStore keeps revision timestamps monotonic if the clock is behind", async () => {
+  await withStore(async (_store, filePath) => {
+    const createdAt = "2026-12-20T00:00:00.000Z";
+    const future = "2099-01-01T00:00:00.000Z";
+    const record = { id: "future-clock", kind: "fact", content: "before", source: "test",
+      confidence: 0.7, tags: [], createdAt, updatedAt: future, revision: 1 };
+    await writeFile(filePath, JSON.stringify({ operation: "put", record }) + "\n");
+    const reopened = new MemoryStore({ filePath });
+    const revised = await reopened.revise(record.id, { content: "after" });
+    assert.equal(revised.updatedAt, future);
+    assert.equal(revised.revision, 2);
+    assert.equal((await new MemoryStore({ filePath }).get(record.id)).content, "after");
+  });
+});
