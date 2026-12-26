@@ -172,3 +172,15 @@ test("CognitiveScheduler stale disposer cannot remove same function re-registere
   });
   assert.equal(disposeNew(), true);
 });
+
+
+test("ApprovalGate fails closed when trusted policy throws", () => {
+  const gate = new ApprovalGate({
+    policy: () => { throw new Error("policy unavailable"); }
+  });
+  assert.deepEqual(gate.evaluate({ type: "sensitive-action" }), {
+    allowed: false,
+    requiresApproval: true,
+    reason: "Approval policy evaluation failed; human approval is required"
+  });
+});
