@@ -78,6 +78,9 @@ export class MemoryIntelligence {
       throw new TypeError("query must be a non-empty string");
     }
     validateLimit(limit);
+    if (kind !== undefined && !MEMORY_KINDS.has(kind)) {
+      throw new TypeError("kind is not a supported memory kind");
+    }
     const terms = tokenize(query);
     if (terms.length === 0) return [];
     const candidates = await this.#store.search(query, {
