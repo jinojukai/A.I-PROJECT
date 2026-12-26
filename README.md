@@ -37,14 +37,15 @@
   - Refuses to generate a replacement key when an encrypted log exists but its key is missing, and fails closed if authentication or decryption fails.
   - Fails visibly on corrupt complete log lines, invalid event metadata, and revision gaps instead of silently discarding data.
   - Creates integrity-checked backups of the encrypted log with `createBackup(path)`; backup writes are atomic and use restrictive file permissions on supported systems.
-  - Restores a backup with `MemoryStore.restoreBackup({ backupPath, filePath, keyFilePath })`; restoration verifies the SHA-256 checksum and then validates AES-GCM authentication and the complete event log before reporting success.
+  - Restores a backup with `MemoryStore.restoreBackup({ backupPath, filePath, keyFilePath })`; the encrypted log is written to a private staging file, fully validated with AES-GCM and event replay, then atomically linked into a new destination without overwriting an existing file.
+  - Backup creation and restoration enforce a 64 MiB memory-log limit (and a 96 MiB backup-file limit) to bound memory use while parsing.
   - Backups intentionally exclude the encryption key. Keep a separate secure backup of the matching `.key` file; a log backup without its original key cannot be restored.
 - **AURA-facing memory entry point**
   - Application code can import `createAuraMemoryStore()` from `src/memory/aura-memory.js`.
   - The normal AURA entry point accepts only a memory file path; encryption settings remain internal and are not part of the ordinary app configuration.
   - Saving and reading memories automatically encrypts and decrypts through the existing storage layer. No encryption toggle or per-save action is exposed by this API.
 - Node.js built-in tests for core behavior and memory persistence.
-- GitHub Actions workflow that runs the test suite on pushes and pull requests targeting `main`.
+- GitHub Actions matrix tests on Ubuntu, Windows, and macOS with supported Node.js LTS lines 22, 24, and 26.
 
 ### Long-term Memory limitations and privacy
 
@@ -107,7 +108,7 @@ The backup contains encrypted log bytes and a SHA-256 integrity checksum, not pl
 
 ## Requirements
 
-- Node.js 20 or newer.
+- Node.js 22 or newer (tested against Node.js 22, 24, and 26 LTS lines).
 
 ## Run tests
 
