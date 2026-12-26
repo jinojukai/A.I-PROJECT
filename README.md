@@ -7,10 +7,10 @@
 ### Implemented
 
 - **EventBus**
-  - Subscribe with \`on()\` and unsubscribe with the returned function.
-  - Subscribe once with \`once()\`; the callback is guarded against concurrent emits.
-  - Listener failures are isolated and returned as settled results by \`emit()\`.
-  - Listeners are stored in a \`Set\`; registering the same function for the same event more than once does not create duplicate subscriptions.
+  - Subscribe with `on()` and unsubscribe with the returned function.
+  - Subscribe once with `once()`; the callback is guarded against concurrent emits.
+  - Listener failures are isolated and returned as settled results by `emit()`.
+  - Listeners are stored in a `Set`; registering the same function for the same event more than once does not create duplicate subscriptions.
 - **CognitiveScheduler**
   - Register one handler per event type.
   - Queue submitted events and process them sequentially in submission order.
@@ -25,7 +25,7 @@
 - **Long-term MemoryStore**
   - Persists memories in a local JSONL event log, with no third-party runtime dependencies.
   - Encrypts each event at rest with AES-256-GCM using a fresh random 96-bit nonce and authenticated metadata.
-  - Supports \`fact\`, \`episode\`, \`preference\`, and \`feedback\` records.
+  - Supports `fact`, `episode`, `preference`, and `feedback` records.
   - Stores provenance, confidence, tags, timestamps, and revision numbers.
   - Supports retrieval, whole-token keyword search, revision, and explicit forgetting (tombstone events).
   - Uses an exclusive lock file shared by instances/processes targeting the same memory path; every read and mutation refreshes state while holding that lock. Each appended event is flushed with a file sync before the operation is acknowledged.
@@ -36,13 +36,17 @@
   - Automatically migrates valid legacy plaintext JSONL logs to encrypted events on first open. Back up important legacy data before upgrading because migration rewrites the log in place.
   - Refuses to generate a replacement key when an encrypted log exists but its key is missing, and fails closed if authentication or decryption fails.
   - Fails visibly on corrupt complete log lines, invalid event metadata, and revision gaps instead of silently discarding data.
+- **AURA-facing memory entry point**
+  - Application code can import `createAuraMemoryStore()` from `src/memory/aura-memory.js`.
+  - The normal AURA entry point accepts only a memory file path; encryption settings remain internal and are not part of the ordinary app configuration.
+  - Saving and reading memories automatically encrypts and decrypts through the existing storage layer. No encryption toggle or per-save action is exposed by this API.
 - Node.js built-in tests for core behavior and memory persistence.
-- GitHub Actions workflow that runs the test suite on pushes and pull requests targeting \`main\`.
+- GitHub Actions workflow that runs the test suite on pushes and pull requests targeting `main`.
 
 ### Long-term Memory limitations and privacy
 
-- The default memory file is \`data/memory/aura-memory.jsonl\`; runtime data is excluded from Git by \`.gitignore\`.
-- Memory events are encrypted at rest with Node.js AES-256-GCM. The default key path is the memory file path plus `.key`; you can provide a separate `keyFilePath` when constructing `MemoryStore`. Keep the key private and out of source control/cloud sync. On supported systems the key file is restricted to mode `0600`, but this does not protect against malware or a process running as the same user with access to both files.
+- The default memory file is `data/memory/aura-memory.jsonl`; runtime data is excluded from Git by `.gitignore`.
+- Memory events are encrypted at rest with Node.js AES-256-GCM. The default key path is the memory file path plus `.key`; trusted infrastructure code can provide a separate `keyFilePath` when constructing the low-level `MemoryStore`. Keep the key private and out of source control/cloud sync. On supported systems the key file is restricted to mode `0600`, but this does not protect against malware or a process running as the same user with access to both files.
 - Losing the `.key` file makes the encrypted memories unrecoverable. Back up the key separately in a secure location; never replace it with a newly generated key. Restoring a memory log without its matching key is not sufficient.
 - Legacy plaintext logs are automatically rewritten to encrypted events when first opened. Make a backup before upgrading; ensure old plaintext backups are also protected or securely disposed of. The migration does not encrypt unrelated copies or backups.
 - The lock file coordinates cooperating AURA instances on filesystems that support exclusive file creation and reliable process IDs. Network filesystems, unusual container PID namespaces, forced process termination, and filesystem semantics can affect locking. Keep one writer per memory file where possible; treat lock timeout as a safe failure and investigate the stale lock rather than deleting it blindly.
@@ -54,18 +58,19 @@
 
 ### Memory Intelligence Layer (initial)
 
-- \`MemoryIntelligence.capture()\` stores a candidate only after the caller's trusted approval workflow sets \`approved: true\` and the candidate meets a configurable confidence threshold; otherwise it returns \`review_required\`. The boolean flag itself is not a security boundary.
-- \`MemoryIntelligence.recall()\` performs keyword retrieval and deterministic ranking using term coverage, caller-supplied confidence metadata, and recency. Scores are heuristics, not truth probabilities.
-- \`MemoryIntelligence.recordFeedback()\` appends feedback as a separate memory and never silently rewrites the target record.
+- `MemoryIntelligence.capture()` stores a candidate only after the caller's trusted approval workflow sets `approved: true` and the candidate meets a configurable confidence threshold; otherwise it returns `review_required`. The boolean flag itself is not a security boundary.
+- `MemoryIntelligence.recall()` performs keyword retrieval and deterministic ranking using term coverage, caller-supplied confidence metadata, and recency. Scores are heuristics, not truth probabilities.
+- `MemoryIntelligence.recordFeedback()` appends feedback as a separate memory and never silently rewrites the target record.
 - This initial layer does not extract memories from raw conversations, call a language model, merge conflicting memories, or automatically forget anything.
-- The layer uses the existing \`MemoryStore\`; memory events are encrypted at rest, while tombstones still do not physically erase earlier ciphertext from the append-only log.
+- The layer uses the existing `MemoryStore`; memory events are encrypted at rest, while tombstones still do not physically erase earlier ciphertext from the append-only log.
 
 ### Existing core limitations
 
 - The scheduler makes a **shallow** copy of each event. Nested objects and arrays are not made immutable; callers should not mutate them after submission.
 - The scheduler is an in-memory queue. Events are not persisted across process restarts.
-- The EventBus \`Set\` means duplicate registrations of the same listener function for one event are coalesced.
+- The EventBus `Set` means duplicate registrations of the same listener function for one event are coalesced.
 - ApprovalGate evaluates policy; it does not itself prompt a human, execute actions, enforce operating-system permissions, or provide a security sandbox.
+- The repository currently has no graphical AURA interface. The simplified entry point keeps encryption controls out of normal application configuration; an actual settings panel can be hidden when the UI is implemented.
 
 ## Not implemented yet
 
@@ -82,9 +87,9 @@
 
 ## Run tests
 
-\`\`\`bash
+```bash
 npm test
-\`\`\`
+```
 
 No third-party npm packages are required for the current foundation.
 
