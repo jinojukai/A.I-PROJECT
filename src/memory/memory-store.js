@@ -53,6 +53,35 @@ function copy(record) {
   return structuredClone(record);
 }
 
+async function readMemoryKey(keyPath) {
+  const handle = await open(keyPath, "r");
+  try {
+    const initialInfo = await handle.stat();
+    if (initialInfo.size !== 32) {
+      throw new Error("Memory encryption key must be exactly 32 bytes");
+    }
+
+    const key = Buffer.alloc(32);
+    let offset = 0;
+    while (offset < key.length) {
+      const { bytesRead } = await handle.read(key, offset, key.length - offset, offset);
+      if (bytesRead === 0) {
+        throw new Error("Memory encryption key could not be read completely");
+      }
+      offset += bytesRead;
+    }
+
+    // Recheck the opened file so a concurrent size change is not accepted.
+    const finalInfo = await handle.stat();
+    if (finalInfo.size !== 32) {
+      throw new Error("Memory encryption key must be exactly 32 bytes");
+    }
+    return key;
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
  * Append-only local JSONL store with an exclusive lock file.
  *
@@ -228,8 +257,15 @@ export class MemoryStore {
       || createHash("sha256").update(data).digest("hex") !== backup.sha256) {
       throw new Error("AURA memory backup checksum verification failed");
     }
-    const key = await readFile(keyPath);
-    if (key.length !== 32) throw new Error("The matching 32-byte memory key is required");
+    let key;
+    try {
+      key = await readMemoryKey(keyPath);
+    } catch (error) {
+      if (error.code === "ENOENT") {
+        throw new Error("The matching 32-byte memory key is required");
+      }
+      throw error;
+    }
 
     await mkdir(dirname(destination), { recursive: true });
     const temporaryPath = destination + "." + randomUUID() + ".restore.tmp";
@@ -490,10 +526,7 @@ export class MemoryStore {
     await mkdir(dirname(this.#keyPath), { recursive: true });
 
     try {
-      const existing = await readFile(this.#keyPath);
-      if (existing.length !== 32) {
-        throw new Error("Memory encryption key has an invalid length; refusing to replace it");
-      }
+      const existing = await readMemoryKey(this.#keyPath);
       this.#key = existing;
       if (process.platform !== "win32") await chmod(this.#keyPath, 0o600);
       return;
@@ -529,10 +562,7 @@ export class MemoryStore {
       this.#key = generated;
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
-      const existing = await readFile(this.#keyPath);
-      if (existing.length !== 32) {
-        throw new Error("Memory encryption key has an invalid length; refusing to replace it");
-      }
+      const existing = await readMemoryKey(this.#keyPath);
       this.#key = existing;
     } finally {
       await handle?.close();
