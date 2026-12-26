@@ -422,3 +422,72 @@ test("MemoryStore supports a separately located custom key file", async () => {
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("MemoryStore creates a verified encrypted backup and restores with the matching key", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "aura-memory-backup-"));
+  const filePath = join(directory, "memory.jsonl");
+  const backupPath = join(directory, "backups", "memory.backup.json");
+  const restoredPath = join(directory, "restored", "memory.jsonl");
+  try {
+    const store = new MemoryStore({ filePath });
+    const saved = await store.remember({
+      kind: "fact", content: "backup recovery payload", source: "test"
+    });
+    const backup = await store.createBackup(backupPath);
+    assert.ok(backup.bytes > 0);
+    const manifest = JSON.parse(await readFile(backupPath, "utf8"));
+    assert.equal(manifest.format, "AURA-MEMORY-BACKUP");
+    assert.equal(manifest.data.includes("backup recovery payload"), false);
+
+    const restored = await MemoryStore.restoreBackup({
+      backupPath, filePath: restoredPath, keyFilePath: filePath + ".key"
+    });
+    assert.equal(restored.sha256, backup.sha256);
+    assert.equal((await new MemoryStore({
+      filePath: restoredPath, keyFilePath: filePath + ".key"
+    }).get(saved.id)).content, "backup recovery payload");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("MemoryStore rejects a backup whose contents fail checksum verification", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "aura-memory-backup-tamper-"));
+  const filePath = join(directory, "memory.jsonl");
+  const backupPath = join(directory, "memory.backup.json");
+  const restoredPath = join(directory, "restored.jsonl");
+  try {
+    const store = new MemoryStore({ filePath });
+    await store.remember({ kind: "fact", content: "integrity check", source: "test" });
+    await store.createBackup(backupPath);
+    const manifest = JSON.parse(await readFile(backupPath, "utf8"));
+    manifest.data = Buffer.from("tampered").toString("base64");
+    await writeFile(backupPath, JSON.stringify(manifest));
+    await assert.rejects(MemoryStore.restoreBackup({
+      backupPath, filePath: restoredPath, keyFilePath: filePath + ".key"
+    }), /checksum verification failed/);
+    await assert.rejects(readFile(restoredPath), { code: "ENOENT" });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("MemoryStore restore refuses to overwrite an existing destination", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "aura-memory-backup-existing-"));
+  const filePath = join(directory, "memory.jsonl");
+  const backupPath = join(directory, "memory.backup.json");
+  const restoredPath = join(directory, "existing.jsonl");
+  try {
+    const store = new MemoryStore({ filePath });
+    await store.remember({ kind: "fact", content: "do not overwrite", source: "test" });
+    await store.createBackup(backupPath);
+    await writeFile(restoredPath, "existing data");
+    await assert.rejects(MemoryStore.restoreBackup({
+      backupPath, filePath: restoredPath, keyFilePath: filePath + ".key"
+    }), { code: "EEXIST" });
+    assert.equal(await readFile(restoredPath, "utf8"), "existing data");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
