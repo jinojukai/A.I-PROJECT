@@ -1,4 +1,5 @@
-import { chmod, mkdir, open, readFile, unlink } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -7,6 +8,10 @@ const MAX_CONTENT_LENGTH = 10_000;
 const MAX_TAGS = 32;
 const LOCK_TIMEOUT_MS = 10_000;
 const LOCK_RETRY_MS = 25;
+const ENCRYPTION_FORMAT = "AURA-MEMORY";
+const ENCRYPTION_VERSION = 1;
+const ENCRYPTION_ALGORITHM = "aes-256-gcm";
+const ENCRYPTION_AAD = Buffer.from("AURA-MEMORY:1", "utf8");
 
 function nonEmptyString(value, field, maxLength = 500) {
   if (typeof value !== "string" || !value.trim() || value.length > maxLength) {
@@ -50,24 +55,34 @@ function copy(record) {
  * Append-only local JSONL store with an exclusive lock file.
  *
  * Reads and mutations refresh the in-memory view while holding the same
- * cross-process lock. Existing locks are never stolen automatically; a stale
- * lock requires verified manual cleanup. The log is plain text, not encrypted;
- * tombstones do not physically erase prior log entries.
+ * cross-process lock. Each JSONL event is authenticated and encrypted with
+ * AES-256-GCM. The 32-byte key is stored separately with restrictive file
+ * permissions. Existing locks are never stolen automatically; tombstones do
+ * not physically erase old ciphertext from the append-only log.
  */
 export class MemoryStore {
   #filePath;
   #lockPath;
+  #keyPath;
+  #key;
   #records = new Map();
   #forgotten = new Set();
   #loadPromise;
   #writeQueue = Promise.resolve();
 
-  constructor({ filePath = "data/memory/aura-memory.jsonl" } = {}) {
+  constructor({ filePath = "data/memory/aura-memory.jsonl", keyFilePath } = {}) {
     if (typeof filePath !== "string" || !filePath.trim()) {
       throw new TypeError("filePath must be a non-empty string");
     }
     this.#filePath = resolve(filePath);
     this.#lockPath = `${this.#filePath}.lock`;
+    if (keyFilePath !== undefined && (typeof keyFilePath !== "string" || !keyFilePath.trim())) {
+      throw new TypeError("keyFilePath must be a non-empty string when provided");
+    }
+    this.#keyPath = resolve(keyFilePath ?? `${this.#filePath}.key`);
+    if (this.#keyPath === this.#filePath || this.#keyPath === this.#lockPath) {
+      throw new TypeError("keyFilePath must be different from the memory and lock file paths");
+    }
   }
 
   async remember(input) {
@@ -187,7 +202,10 @@ export class MemoryStore {
 
   async #load() {
     if (!this.#loadPromise) {
-      this.#loadPromise = this.#withFileLock(() => this.#reload());
+      this.#loadPromise = this.#withFileLock(async () => {
+        await this.#ensureKey();
+        await this.#reload();
+      });
     }
     return this.#loadPromise;
   }
@@ -232,16 +250,150 @@ export class MemoryStore {
     }
 
     const lines = contents.toString("utf8").split("\n");
+    const events = [];
+    let format = null;
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index].trim();
       if (!line) continue;
-      let event;
+      let stored;
       try {
-        event = JSON.parse(line);
+        stored = JSON.parse(line);
       } catch {
         throw new Error(`Memory log is corrupt at line ${index + 1}`);
       }
+
+      const encrypted = stored?.format === ENCRYPTION_FORMAT;
+      const currentFormat = encrypted ? "encrypted" : "legacy";
+      if (format && format !== currentFormat) {
+        throw new Error(`Memory log mixes encrypted and plaintext events at line ${index + 1}`);
+      }
+      format = currentFormat;
+
+      const event = encrypted ? this.#decryptEvent(stored, index + 1) : stored;
       this.#apply(event, index + 1);
+      events.push(event);
+    }
+
+    // One-time in-place migration: preserve event history, but replace every
+    // plaintext JSONL event with an authenticated ciphertext envelope.
+    if (format === "legacy" && events.length > 0) {
+      await this.#rewriteEncrypted(events);
+    }
+  }
+
+  async #ensureKey() {
+    if (this.#key) return;
+
+    try {
+      const existing = await readFile(this.#keyPath);
+      if (existing.length !== 32) {
+        throw new Error("Memory encryption key has an invalid length; refusing to replace it");
+      }
+      this.#key = existing;
+      if (process.platform !== "win32") await chmod(this.#keyPath, 0o600);
+      return;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+
+    // Never silently create a replacement key for an already encrypted store.
+    try {
+      const contents = await readFile(this.#filePath);
+      const firstLine = contents.toString("utf8").split("\n").find((line) => line.trim());
+      if (firstLine) {
+        let firstEvent;
+        try {
+          firstEvent = JSON.parse(firstLine);
+        } catch {
+          firstEvent = null;
+        }
+        if (firstEvent?.format === ENCRYPTION_FORMAT) {
+          throw new Error("Memory encryption key is missing; restore the original .key file from a secure backup");
+        }
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+
+    const generated = randomBytes(32);
+    let handle;
+    try {
+      handle = await open(this.#keyPath, "wx", 0o600);
+      await handle.writeFile(generated);
+      await handle.sync();
+      this.#key = generated;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      const existing = await readFile(this.#keyPath);
+      if (existing.length !== 32) {
+        throw new Error("Memory encryption key has an invalid length; refusing to replace it");
+      }
+      this.#key = existing;
+    } finally {
+      await handle?.close();
+    }
+    if (process.platform !== "win32") await chmod(this.#keyPath, 0o600);
+  }
+
+  #encryptEvent(event) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv(ENCRYPTION_ALGORITHM, this.#key, iv);
+    cipher.setAAD(ENCRYPTION_AAD);
+    const ciphertext = Buffer.concat([
+      cipher.update(JSON.stringify(event), "utf8"),
+      cipher.final()
+    ]);
+    return {
+      format: ENCRYPTION_FORMAT,
+      version: ENCRYPTION_VERSION,
+      algorithm: ENCRYPTION_ALGORITHM,
+      iv: iv.toString("base64"),
+      tag: cipher.getAuthTag().toString("base64"),
+      ciphertext: ciphertext.toString("base64")
+    };
+  }
+
+  #decryptEvent(envelope, lineNumber) {
+    try {
+      if (envelope.version !== ENCRYPTION_VERSION
+        || envelope.algorithm !== ENCRYPTION_ALGORITHM
+        || typeof envelope.iv !== "string"
+        || typeof envelope.tag !== "string"
+        || typeof envelope.ciphertext !== "string") {
+        throw new Error("unsupported or malformed encrypted event");
+      }
+      const iv = Buffer.from(envelope.iv, "base64");
+      const tag = Buffer.from(envelope.tag, "base64");
+      const ciphertext = Buffer.from(envelope.ciphertext, "base64");
+      if (iv.length !== 12 || tag.length !== 16 || ciphertext.length === 0) {
+        throw new Error("invalid encrypted event lengths");
+      }
+      const decipher = createDecipheriv(ENCRYPTION_ALGORITHM, this.#key, iv);
+      decipher.setAAD(ENCRYPTION_AAD);
+      decipher.setAuthTag(tag);
+      const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+      return JSON.parse(plaintext.toString("utf8"));
+    } catch {
+      throw new Error(`Memory log authentication/decryption failed at line ${lineNumber}; check the key and file integrity`);
+    }
+  }
+
+  async #rewriteEncrypted(events) {
+    const temporaryPath = `${this.#filePath}.${randomUUID()}.tmp`;
+    let handle;
+    try {
+      handle = await open(temporaryPath, "wx", 0o600);
+      const output = events.map((event) => JSON.stringify(this.#encryptEvent(event))).join("\n") + "\n";
+      await handle.writeFile(output, "utf8");
+      await handle.sync();
+      await handle.close();
+      handle = undefined;
+      await rename(temporaryPath, this.#filePath);
+      if (process.platform !== "win32") await chmod(this.#filePath, 0o600);
+    } catch (error) {
+      await handle?.close().catch(() => {});
+      await unlink(temporaryPath).catch(() => {});
+      throw error;
     }
   }
 
@@ -356,7 +508,7 @@ export class MemoryStore {
     }
     const handle = await open(this.#filePath, "a", 0o600);
     try {
-      await handle.writeFile(`${JSON.stringify(event)}\n`, "utf8");
+      await handle.writeFile(`${JSON.stringify(this.#encryptEvent(event))}\n`, "utf8");
       await handle.sync();
     } finally {
       await handle.close();
