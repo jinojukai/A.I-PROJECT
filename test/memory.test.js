@@ -91,7 +91,7 @@ test("MemoryStore reports corrupt logs instead of silently skipping data", async
 test("MemoryStore serializes concurrent writes from one instance", async () => {
   await withStore(async (store, filePath) => {
     const saved = await Promise.all(Array.from({ length: 12 }, (_, index) => store.remember({
-      kind: "episode", content: \`event \${index}\`, source: "test"
+      kind: "episode", content: `event ${index}`, source: "test"
     })));
     assert.equal((await new MemoryStore({ filePath }).list({ limit: 20 })).length, 12);
     assert.equal(new Set(saved.map((item) => item.id)).size, 12);
@@ -104,7 +104,7 @@ test("MemoryStore serializes concurrent revisions without losing updates", async
   await withStore(async (store, filePath) => {
     const saved = await store.remember({ kind: "fact", content: "start", source: "test" });
     const revisions = await Promise.all(Array.from({ length: 12 }, (_, index) =>
-      store.revise(saved.id, { content: \`revision \${index}\` })
+      store.revise(saved.id, { content: `revision ${index}` })
     ));
     assert.deepEqual(revisions.map((item) => item.revision).sort((a, b) => a - b),
       Array.from({ length: 12 }, (_, index) => index + 2));
@@ -134,7 +134,7 @@ test("MemoryStore rejects invalid revision sequences in the log", async () => {
       confidence: 0.7, tags: [], createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(), revision: 2
     };
-    await writeFile(filePath, \`\${JSON.stringify({ operation: "put", record })}\n\`);
+    await writeFile(filePath, `${JSON.stringify({ operation: "put", record })}\n`);
     const reopened = new MemoryStore({ filePath });
     await assert.rejects(reopened.list(), /revision must be 1/);
   });
@@ -159,7 +159,7 @@ test("MemoryStore rejects non-canonical timestamps in replayed records", async (
       confidence: 0.7, tags: [], createdAt: 0,
       updatedAt: new Date().toISOString(), revision: 1
     };
-    await writeFile(filePath, \`\${JSON.stringify({ operation: "put", record })}\n\`);
+    await writeFile(filePath, `${JSON.stringify({ operation: "put", record })}\n`);
     const reopened = new MemoryStore({ filePath });
     await assert.rejects(reopened.list(), /invalid record metadata/);
   });
@@ -171,7 +171,7 @@ test("MemoryStore rejects tombstones for unknown IDs", async () => {
       operation: "forget", id: "never-existed",
       at: new Date().toISOString()
     };
-    await writeFile(filePath, \`\${JSON.stringify(event)}\n\`);
+    await writeFile(filePath, `${JSON.stringify(event)}\n`);
     const reopened = new MemoryStore({ filePath });
     await assert.rejects(reopened.list(), /unknown or already forgotten ID/);
   });
@@ -236,7 +236,7 @@ test("separate MemoryStore instances coordinate concurrent writes and refresh re
     const second = new MemoryStore({ filePath });
     const saved = await Promise.all(Array.from({ length: 20 }, (_, index) =>
       (index % 2 ? first : second).remember({
-        kind: "episode", content: \`parallel \${index}\`, source: "multi-instance"
+        kind: "episode", content: `parallel ${index}`, source: "multi-instance"
       })
     ));
     assert.equal(new Set(saved.map((item) => item.id)).size, 20);
@@ -258,7 +258,7 @@ test("MemoryStore repairs an incomplete final JSONL fragment", async () => {
         updatedAt: "2026-12-20T00:00:00.000Z", revision: 1
       }
     };
-    await writeFile(filePath, \`\${JSON.stringify(valid)}\n{"operation":"put","record":\`);
+    await writeFile(filePath, `${JSON.stringify(valid)}\n{"operation":"put","record":`);
     const store = new MemoryStore({ filePath });
     assert.equal((await store.get("recoverable")).content, "kept");
     assert.equal((await readFile(filePath, "utf8")).endsWith("\n"), true);
