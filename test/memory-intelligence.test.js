@@ -115,6 +115,7 @@ test("constructor and public methods validate input", async () => {
   await assert.rejects(intelligence.capture(candidate, { approved: "yes" }), /approved/);
   await assert.rejects(intelligence.recall("   "), /query/);
   await assert.rejects(intelligence.recall("AURA", { limit: 0 }), /limit/);
+  await assert.rejects(intelligence.recall("AURA", { kind: "unknown" }), /kind/);
 });
 
 test("punctuation-only recall queries return no results", async () => {
