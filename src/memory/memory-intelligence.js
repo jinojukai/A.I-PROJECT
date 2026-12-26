@@ -8,7 +8,7 @@ function validateLimit(limit) {
 }
 
 function tokenize(value) {
-  return [...new Set(value.toLocaleLowerCase().match(/[\\p{L}\\p{N}_-]+/gu) ?? [])];
+  return [...new Set(value.toLocaleLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? [])];
 }
 
 /**
