@@ -250,7 +250,8 @@ export class MemoryStore {
       // The staging file is in the same directory, so both paths share a filesystem.
       await link(temporaryPath, destination);
       published = true;
-      let directorySynced = process.platform === "win32";
+      // Windows does not perform this directory fsync, so do not report it as synced.
+      let directorySynced = false;
       if (process.platform !== "win32") {
         const directoryHandle = await open(dirname(destination), "r");
         try {
