@@ -202,9 +202,15 @@ export class MemoryStore {
 
   async #load() {
     if (!this.#loadPromise) {
-      this.#loadPromise = this.#withFileLock(async () => {
+      const loading = this.#withFileLock(async () => {
         await this.#ensureKey();
         await this.#reload();
+      });
+      this.#loadPromise = loading.catch((error) => {
+        // A failed initialization must not poison this instance forever.
+        // Clear only this attempt so a later call can retry after recovery.
+        this.#loadPromise = undefined;
+        throw error;
       });
     }
     return this.#loadPromise;
