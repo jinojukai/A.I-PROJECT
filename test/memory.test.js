@@ -1,7 +1,7 @@
 import test from "node:test";
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryStore } from "../src/memory/memory-store.js";
@@ -15,6 +15,29 @@ async function withStore(run) {
     await rm(directory, { recursive: true, force: true });
   }
 }
+
+test("MemoryStore retries initialization after a transient filesystem failure", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "aura-memory-retry-"));
+  const blockedDirectory = join(directory, "blocked");
+  const filePath = join(blockedDirectory, "memory.jsonl");
+  try {
+    // A regular file where the parent directory should be makes mkdir fail.
+    await writeFile(blockedDirectory, "temporary obstruction");
+    const store = new MemoryStore({ filePath });
+    await assert.rejects(store.list(), /ENOTDIR|not a directory/i);
+
+    // Repair the filesystem condition and retry using the same store instance.
+    await unlink(blockedDirectory);
+    await mkdir(blockedDirectory);
+    assert.deepEqual(await store.list(), []);
+    const saved = await store.remember({
+      kind: "fact", content: "retry succeeded", source: "test"
+    });
+    assert.equal((await store.get(saved.id)).content, "retry succeeded");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test("MemoryStore persists memories across instances", async () => {
   await withStore(async (store, filePath) => {
