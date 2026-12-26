@@ -40,7 +40,7 @@
 - The log is **plain text, not encrypted**. File permissions are restricted to the current user on supported systems, but this is not encryption and does not protect against a compromised account or privileged process. Protect the device account and local storage; do not store passwords, authentication tokens, or other secrets in memory.
 - Use one `MemoryStore` instance per file in a running process. Mutations are serialized only within that instance; separate instances or processes writing the same file are not coordinated and can still cause lost updates or log corruption. Do not share one memory file across processes.
 - Forgetting appends a tombstone; it removes the record from the active view but does not securely erase earlier text from the append-only file. Secure erasure/compaction is not implemented.
-- Search is deterministic keyword matching, not semantic/vector search. No model automatically decides what should be remembered.
+- Search is deterministic whole-token keyword matching, not semantic/vector search. No model automatically decides what should be remembered.
 - Confidence is metadata supplied by the caller, not a verified probability or guarantee of truth.
 
 ### Memory Intelligence Layer (initial)
