@@ -26,10 +26,39 @@ test("EventBus isolates listener failures", async () => {
   assert.equal(result.results[1].status, "fulfilled");
 });
 
-test("ApprovalGate allows low-risk actions and gates others", () => {
+test("EventBus once runs exactly once for concurrent emits", async () => {
+  const bus = new EventBus();
+  let calls = 0;
+  bus.once("tick", async () => {
+    calls += 1;
+    await Promise.resolve();
+  });
+
+  await Promise.all([bus.emit("tick"), bus.emit("tick"), bus.emit("tick")]);
+  assert.equal(calls, 1);
+});
+
+test("EventBus validates once listeners", () => {
+  const bus = new EventBus();
+  assert.throws(() => bus.once("tick", null), /listener must be a function/);
+});
+
+test("ApprovalGate fails closed unless trusted policy explicitly allows an action", () => {
+  const defaultGate = new ApprovalGate();
+  assert.equal(defaultGate.evaluate({ risk: "low" }).allowed, false);
+  assert.equal(defaultGate.evaluate({ risk: "low" }).requiresApproval, true);
+
+  const trustedGate = new ApprovalGate({
+    policy: (action) => action.type === "display-notification"
+  });
+  assert.equal(trustedGate.evaluate({ type: "display-notification", risk: "high" }).allowed, true);
+  assert.equal(trustedGate.evaluate({ type: "delete-files", risk: "low" }).requiresApproval, true);
+});
+
+test("ApprovalGate rejects invalid action values", () => {
   const gate = new ApprovalGate();
-  assert.equal(gate.evaluate({ risk: "low" }).allowed, true);
-  assert.equal(gate.evaluate({ risk: "high" }).requiresApproval, true);
+  assert.throws(() => gate.evaluate(null), /action must be an object/);
+  assert.throws(() => gate.evaluate([]), /action must be an object/);
 });
 
 test("CognitiveScheduler handles registered events only", async () => {
@@ -45,8 +74,69 @@ test("CognitiveScheduler handles registered events only", async () => {
   });
 });
 
-test("CognitiveScheduler resets after handler failure", async () => {
+test("CognitiveScheduler queues concurrent events in submission order", async () => {
+  const scheduler = new CognitiveScheduler();
+  const order = [];
+  scheduler.register("work", async (event) => {
+    order.push(`start-${event.id}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    order.push(`end-${event.id}`);
+    return event.id;
+  });
+
+  const results = await Promise.all([
+    scheduler.process({ type: "work", id: 1 }),
+    scheduler.process({ type: "work", id: 2 }),
+    scheduler.process({ type: "work", id: 3 })
+  ]);
+
+  assert.deepEqual(order, [
+    "start-1", "end-1",
+    "start-2", "end-2",
+    "start-3", "end-3"
+  ]);
+  assert.deepEqual(results.map((result) => result.output), [1, 2, 3]);
+});
+
+test("CognitiveScheduler snapshots event type when queued", async () => {
+  const scheduler = new CognitiveScheduler();
+  let started;
+  const startedPromise = new Promise((resolve) => { started = resolve; });
+  let release;
+  const blocker = new Promise((resolve) => { release = resolve; });
+
+  scheduler.register("block", async () => {
+    started();
+    await blocker;
+  });
+  scheduler.register("original", () => "original-handler");
+  scheduler.register("changed", () => "changed-handler");
+
+  const first = scheduler.process({ type: "block" });
+  await startedPromise;
+  const queuedEvent = { type: "original" };
+  const second = scheduler.process(queuedEvent);
+  queuedEvent.type = "changed";
+  release();
+
+  await first;
+  assert.deepEqual(await second, { handled: true, output: "original-handler" });
+});
+
+test("CognitiveScheduler rejects invalid event types", async () => {
+  const scheduler = new CognitiveScheduler();
+  await assert.rejects(scheduler.process({ type: "   " }), /event.type must be a non-empty string/);
+  await assert.rejects(scheduler.process([]), /event.type must be a non-empty string/);
+});
+
+test("CognitiveScheduler continues processing after a handler failure", async () => {
   const scheduler = new CognitiveScheduler();
   scheduler.register("fail", () => { throw new Error("expected"); });
+  scheduler.register("ok", () => "continued");
+
   await assert.rejects(scheduler.process({ type: "fail" }), /expected/);
+  assert.deepEqual(await scheduler.process({ type: "ok" }), {
+    handled: true,
+    output: "continued"
+  });
 });
