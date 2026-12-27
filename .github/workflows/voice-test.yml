@@ -1,0 +1,53 @@
+name: AURA Voice Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      text:
+        description: "Text to speak (Vietnamese and/or English, up to 2,000 characters)"
+        required: true
+        type: string
+        default: "Xin chào! Mình là AURA. Hôm nay chúng ta cùng khám phá một điều thú vị nhé. Hello! I'm AURA, your friendly AI companion."
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aura-voice-test-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  synthesize:
+    name: Generate VoxCPM2 WAV
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: voice-server/requirements.txt
+
+      - name: Install CPU PyTorch
+        run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install VoxCPM2 dependencies
+        run: python -m pip install -r voice-server/requirements.txt
+
+      - name: Generate WAV
+        env:
+          AURA_TEST_TEXT: ${{ inputs.text }}
+          HF_HOME: ${{ runner.temp }}/huggingface
+        run: python voice-server/generate.py
+
+      - name: Upload voice sample
+        uses: actions/upload-artifact@v4
+        with:
+          name: aura-voice-test
+          path: artifacts/aura-voice-test.wav
+          if-no-files-found: error
+          retention-days: 7
