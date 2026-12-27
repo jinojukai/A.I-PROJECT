@@ -1,14 +1,15 @@
 /**
- * ApprovalGate is an application policy boundary, not an operating-system
- * security sandbox. Its policy must be supplied by trusted application code;
- * never infer trust from a risk label supplied by an untrusted action request.
+ * Application-level policy check only. This is not an OS sandbox and does
+ * not replace explicit user approval or operating-system permissions.
  */
 export class ApprovalGate {
   #policy;
 
   constructor({ policy } = {}) {
-    // Fail closed: without a trusted classifier, every action requires review.
-    this.#policy = typeof policy === "function" ? policy : () => false;
+    if (policy !== undefined && typeof policy !== "function") {
+      throw new TypeError("policy must be a function");
+    }
+    this.#policy = policy ?? (() => false);
   }
 
   evaluate(action) {
@@ -17,18 +18,14 @@ export class ApprovalGate {
     }
 
     let allowed = false;
-    let reason = "Human approval is required before this action";
+    let reason = "Approval is required";
     try {
-      allowed = this.#policy(action) === true;
+      allowed = this.#policy(structuredClone(action)) === true;
       if (allowed) reason = "Allowed by trusted application policy";
     } catch {
-      // A policy failure must never turn into permission to perform an action.
-      reason = "Approval policy evaluation failed; human approval is required";
+      reason = "Policy evaluation failed; approval is required";
     }
-    return Object.freeze({
-      allowed,
-      requiresApproval: !allowed,
-      reason
-    });
+
+    return Object.freeze({ allowed, requiresApproval: !allowed, reason });
   }
 }
