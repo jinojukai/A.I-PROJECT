@@ -291,7 +291,7 @@ test("separate MemoryStore instances coordinate concurrent writes and refresh re
   });
 });
 
-test("MemoryStore repairs an incomplete final JSONL fragment", async () => {
+test("MemoryStore preserves an incomplete final JSONL fragment for manual recovery", async () => {
   await withStore(async (_store, filePath) => {
     const valid = {
       operation: "put",
@@ -301,14 +301,13 @@ test("MemoryStore repairs an incomplete final JSONL fragment", async () => {
         updatedAt: "2026-12-20T00:00:00.000Z", revision: 1
       }
     };
-    await writeFile(filePath, `${JSON.stringify(valid)}\n{"operation":"put","record":`);
+    const original = `${JSON.stringify(valid)}\\n{"operation":"put","record":`;
+    await writeFile(filePath, original);
     const store = new MemoryStore({ filePath });
-    assert.equal((await store.get("recoverable")).content, "kept");
-    assert.equal((await readFile(filePath, "utf8")).endsWith("\n"), true);
-    assert.equal((await readFile(filePath, "utf8")).split("\n").length, 2);
+    await assert.rejects(store.get("recoverable"), /incomplete final event/);
+    assert.equal(await readFile(filePath, "utf8"), original);
   });
 });
-
 test("MemoryStore preserves corruption before the final line", async () => {
   await withStore(async (_store, filePath) => {
     await writeFile(filePath, "not-json\nalso-not-json");
