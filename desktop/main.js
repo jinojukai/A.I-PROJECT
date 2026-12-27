@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, screen } from "electron";
+import { app, BrowserWindow, ipcMain, screen, session } from "electron";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -12,11 +12,12 @@ const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const indexUrl = pathToFileURL(path.join(here, "index.html")).href;
 const MINI = { width: 188, height: 58 };
-const FULL = { width: 360, height: 148 };
+const FULL = { width: 380, height: 286 };
 const POINTER_MAX_STEP = 250;
 const POINTER_MIN_INTERVAL_MS = 120;
 let mainWindow;
 let expanded = false;
+let microphoneConsent = false;
 let lastPointerMoveAt = 0;
 let pointerMovementQueue = Promise.resolve();
 
@@ -72,13 +73,14 @@ function createWindow() {
   mainWindow.on("closed", () => {
     mainWindow = undefined;
     expanded = false;
+    microphoneConsent = false;
     permissions.clear();
   });
 }
 
 ipcMain.handle("aura:get-state", (event) => {
   assertTrustedSender(event);
-  return { expanded, ...permissions.snapshot() };
+  return { expanded, microphoneConsent, ...permissions.snapshot() };
 });
 
 ipcMain.handle("aura:toggle-size", (event) => {
@@ -90,7 +92,15 @@ ipcMain.handle("aura:toggle-size", (event) => {
 
 ipcMain.handle("aura:quit", (event) => {
   assertTrustedSender(event);
+  microphoneConsent = false;
   app.quit();
+});
+
+ipcMain.handle("aura:microphone-consent", (event, enabled) => {
+  assertTrustedSender(event);
+  if (typeof enabled !== "boolean") throw new Error("Trạng thái micro không hợp lệ.");
+  microphoneConsent = enabled;
+  return microphoneConsent;
 });
 
 ipcMain.handle("aura:agent-permission", (event, enabled) => {
@@ -126,7 +136,6 @@ async function movePointer(event, target, fromAgent = false) {
     assertMovementPermissions();
     const waitMs = POINTER_MIN_INTERVAL_MS - (Date.now() - lastPointerMoveAt);
     if (lastPointerMoveAt && waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
-    // Permissions may expire or be revoked while waiting for the rate limit.
     assertMovementPermissions();
     const script = [
       "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class AuraCursor { [DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int X, int Y); }'",
@@ -142,8 +151,6 @@ async function movePointer(event, target, fromAgent = false) {
 
 function enqueuePointerMovement(event, target, fromAgent = false) {
   const movement = pointerMovementQueue.then(() => movePointer(event, target, fromAgent));
-  // Keep the queue usable after a rejected movement while returning the
-  // original rejection to the caller.
   pointerMovementQueue = movement.catch(() => {});
   return movement;
 }
@@ -164,7 +171,27 @@ if (!hasSingleInstanceLock) {
     mainWindow.show();
     mainWindow.focus();
   });
-  app.whenReady().then(createWindow);
+  app.whenReady().then(() => {
+    // Only the trusted AURA window can receive microphone permission, and only
+    // after the user explicitly enables Voice Talk in the widget.
+    session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+      const trusted = mainWindow && !mainWindow.isDestroyed()
+        && webContents.id === mainWindow.webContents.id
+        && webContents.getURL() === indexUrl;
+      const audioOnly = permission === "media"
+        && Array.isArray(details?.mediaTypes)
+        && details.mediaTypes.includes("audio")
+        && !details.mediaTypes.includes("video");
+      callback(Boolean(trusted && microphoneConsent && audioOnly));
+    });
+    session.defaultSession.setPermissionCheckHandler((webContents, permission) => {
+      const trusted = mainWindow && !mainWindow.isDestroyed()
+        && webContents.id === mainWindow.webContents.id
+        && webContents.getURL() === indexUrl;
+      return Boolean(trusted && microphoneConsent && permission === "media");
+    });
+    createWindow();
+  });
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
