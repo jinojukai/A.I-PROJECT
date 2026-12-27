@@ -24,6 +24,12 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 22
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Validate voice server syntax
+        run: python -m py_compile voice-server/server.py
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Validate source
