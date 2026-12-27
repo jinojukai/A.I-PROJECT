@@ -96,7 +96,7 @@ test("MemoryStore exposes chronological revision history and preserves it after 
 });
 
 test("MemoryStore restores a historical revision as a new active revision after forget", async () => {
-  await withStore(async (store) => {
+  await withStore(async (store, storeFilePath) => {
     const saved = await store.remember({
       kind: "fact", content: "original value", source: "test"
     });
@@ -111,6 +111,11 @@ test("MemoryStore restores a historical revision as a new active revision after 
     assert.equal((await store.get(saved.id)).content, "original value");
     assert.deepEqual((await store.history(saved.id)).map((item) => item.revision), [1, 2, 3]);
     assert.equal(await store.restoreRevision(saved.id, 99), null);
+
+    // Replay must recognize the explicit restore event and clear the tombstone.
+    const reopened = new MemoryStore({ filePath: storeFilePath });
+    assert.equal((await reopened.get(saved.id)).content, "original value");
+    assert.deepEqual((await reopened.history(saved.id)).map((item) => item.revision), [1, 2, 3]);
   });
 });
 
