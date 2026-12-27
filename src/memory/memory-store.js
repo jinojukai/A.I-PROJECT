@@ -665,8 +665,15 @@ export class MemoryStore {
     let handle;
     try {
       handle = await open(temporaryPath, "wx", 0o600);
-      const output = events.map((event) => JSON.stringify(this.#encryptEvent(event))).join("\n") + "\n";
-      await handle.writeFile(output, "utf8");
+      let totalBytes = 0;
+      for (const event of events) {
+        const line = Buffer.from(JSON.stringify(this.#encryptEvent(event)) + "\n", "utf8");
+        totalBytes += line.length;
+        if (totalBytes > MAX_MEMORY_LOG_BYTES) {
+          throw new RangeError("Encrypted memory log would exceed the maximum supported size during migration");
+        }
+        await handle.write(line);
+      }
       await handle.sync();
       await handle.close();
       handle = undefined;
