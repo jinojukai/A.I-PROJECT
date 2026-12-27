@@ -9,7 +9,7 @@ import voiceSynthesisModule from "./voice-synthesis.cjs";
 
 const { createPermissionState } = permissionStateModule;
 const { validateDipTarget, planPhysicalPath } = pointerCoordinatesModule;
-const { getAzureSpeechConfig, buildAzureSsml, validateSpeechText } = voiceSynthesisModule;
+const { getAzureSpeechConfig, buildAzureSsml, buildVoxCPMText, validateSpeechText } = voiceSynthesisModule;
 const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const indexUrl = pathToFileURL(path.join(here, "index.html")).href;
@@ -146,8 +146,8 @@ async function synthesizeWithVoxCPM(text) {
   const response = await fetch("http://127.0.0.1:8765/synthesize", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Accept": "audio/wav" },
-    body: JSON.stringify({ text }),
-    signal: AbortSignal.timeout(120000)
+    body: JSON.stringify({ text: buildVoxCPMText(text) }),
+    signal: AbortSignal.timeout(180000)
   });
   if (!response.ok) throw new Error(`VoxCPM2 trả về lỗi HTTP ${response.status}.`);
   const contentType = response.headers.get("content-type") || "";
@@ -257,11 +257,15 @@ if (!hasSingleInstanceLock) {
         && !details.mediaTypes.includes("video");
       callback(Boolean(trusted && microphoneConsent && audioOnly));
     });
-    session.defaultSession.setPermissionCheckHandler((webContents, permission) => {
-      const trusted = mainWindow && !mainWindow.isDestroyed()
+    session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
+      const trusted = Boolean(webContents && mainWindow && !mainWindow.isDestroyed()
         && webContents.id === mainWindow.webContents.id
-        && webContents.getURL() === indexUrl;
-      return Boolean(trusted && microphoneConsent && permission === "media");
+        && webContents.getURL() === indexUrl
+        && requestingOrigin === "file://"
+        && details?.requestingUrl === indexUrl
+        && details?.isMainFrame === true);
+      return Boolean(trusted && microphoneConsent
+        && permission === "media" && details?.mediaType === "audio");
     });
     createWindow();
   });
