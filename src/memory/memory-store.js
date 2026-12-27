@@ -1,10 +1,12 @@
-import { chmod, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { chmod, link, mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
 const MEMORY_KINDS = new Set(["fact", "episode", "preference", "feedback"]);
 const MAX_CONTENT_LENGTH = 10_000;
+const MAX_BACKUP_DATA_BYTES = 64 * 1024 * 1024;
+const MAX_BACKUP_FILE_BYTES = 96 * 1024 * 1024;
 const MAX_TAGS = 32;
 const LOCK_TIMEOUT_MS = 10_000;
 const LOCK_RETRY_MS = 25;
@@ -51,6 +53,35 @@ function copy(record) {
   return structuredClone(record);
 }
 
+async function readMemoryKey(keyPath) {
+  const handle = await open(keyPath, "r");
+  try {
+    const initialInfo = await handle.stat();
+    if (initialInfo.size !== 32) {
+      throw new Error("Memory encryption key must be exactly 32 bytes");
+    }
+
+    const key = Buffer.alloc(32);
+    let offset = 0;
+    while (offset < key.length) {
+      const { bytesRead } = await handle.read(key, offset, key.length - offset, offset);
+      if (bytesRead === 0) {
+        throw new Error("Memory encryption key could not be read completely");
+      }
+      offset += bytesRead;
+    }
+
+    // Recheck the opened file so a concurrent size change is not accepted.
+    const finalInfo = await handle.stat();
+    if (finalInfo.size !== 32) {
+      throw new Error("Memory encryption key must be exactly 32 bytes");
+    }
+    return key;
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
  * Append-only local JSONL store with an exclusive lock file.
  *
@@ -91,7 +122,6 @@ export class MemoryStore {
    * separately through a trusted secret-storage process.
    */
   async createBackup(backupPath) {
-    await this.#load();
     nonEmptyString(backupPath, "backupPath", 4096);
     const destination = resolve(backupPath);
     if ([this.#filePath, this.#keyPath, this.#lockPath].includes(destination)) {
@@ -99,13 +129,50 @@ export class MemoryStore {
     }
 
     return this.#withFileLock(async () => {
-      await this.#reload();
-      let data;
+      // Check before #reload(): replay currently reads the complete log into memory.
+      let initialInfo;
       try {
-        data = await readFile(this.#filePath);
+        initialInfo = await stat(this.#filePath);
       } catch (error) {
-        if (error.code === "ENOENT") data = Buffer.alloc(0);
-        else throw error;
+        if (error.code !== "ENOENT") throw error;
+      }
+      if (initialInfo && initialInfo.size > MAX_BACKUP_DATA_BYTES) {
+        throw new RangeError("Memory log exceeds the maximum supported backup size");
+      }
+      await this.#ensureKey();
+      await this.#reload();
+
+      // Re-check after replay and use a bounded read so a growing file cannot
+      // cause an unbounded allocation while the cooperative store lock is held.
+      let data = Buffer.alloc(0);
+      let sourceHandle;
+      try {
+        sourceHandle = await open(this.#filePath, "r");
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+      if (sourceHandle) {
+        try {
+          const sourceInfo = await sourceHandle.stat();
+          if (sourceInfo.size > MAX_BACKUP_DATA_BYTES) {
+            throw new RangeError("Memory log exceeds the maximum supported backup size");
+          }
+          const bounded = Buffer.alloc(Math.min(sourceInfo.size, MAX_BACKUP_DATA_BYTES) + 1);
+          let offset = 0;
+          while (offset < bounded.length) {
+            const { bytesRead } = await sourceHandle.read(
+              bounded, offset, bounded.length - offset, offset
+            );
+            if (bytesRead === 0) break;
+            offset += bytesRead;
+          }
+          if (offset > MAX_BACKUP_DATA_BYTES) {
+            throw new RangeError("Memory log exceeds the maximum supported backup size");
+          }
+          data = bounded.subarray(0, offset);
+        } finally {
+          await sourceHandle.close();
+        }
       }
       const payload = {
         format: "AURA-MEMORY-BACKUP",
@@ -145,41 +212,109 @@ export class MemoryStore {
     const destination = resolve(filePath);
     const keyPath = resolve(keyFilePath ?? destination + ".key");
     if (source === destination || source === keyPath || destination === keyPath
-      || destination + ".lock" === keyPath) {
+      || destination + ".lock" === keyPath || source === destination + ".lock") {
       throw new TypeError("Backup, memory, and key paths must be different");
     }
 
-    const backup = JSON.parse(await readFile(source, "utf8"));
+    // Read through one open handle: fstat and a bounded read avoid an
+    // unbounded readFile allocation if the source changes after a path stat.
+    const backupHandle = await open(source, "r");
+    let backupBytes;
+    try {
+      const backupInfo = await backupHandle.stat();
+      if (backupInfo.size > MAX_BACKUP_FILE_BYTES) {
+        throw new RangeError("AURA memory backup file exceeds the maximum supported size");
+      }
+      const bounded = Buffer.alloc(Math.min(backupInfo.size, MAX_BACKUP_FILE_BYTES) + 1);
+      let offset = 0;
+      while (offset < bounded.length) {
+        const { bytesRead } = await backupHandle.read(
+          bounded, offset, bounded.length - offset, offset
+        );
+        if (bytesRead === 0) break;
+        offset += bytesRead;
+      }
+      if (offset > MAX_BACKUP_FILE_BYTES) {
+        throw new RangeError("AURA memory backup file exceeds the maximum supported size");
+      }
+      backupBytes = bounded.subarray(0, offset);
+    } finally {
+      await backupHandle.close();
+    }
+    const backup = JSON.parse(backupBytes.toString("utf8"));
     if (!backup || backup.format !== "AURA-MEMORY-BACKUP" || backup.version !== 1
       || typeof backup.data !== "string" || typeof backup.sha256 !== "string"
       || !isCanonicalTimestamp(backup.createdAt)) {
       throw new Error("Unsupported or malformed AURA memory backup");
     }
+    const maxEncodedLength = Math.ceil(MAX_BACKUP_DATA_BYTES / 3) * 4;
+    if (backup.data.length > maxEncodedLength) {
+      throw new RangeError("AURA memory backup payload exceeds the maximum supported size");
+    }
     const data = Buffer.from(backup.data, "base64");
-    if (data.toString("base64") !== backup.data
+    if (data.length > MAX_BACKUP_DATA_BYTES
+      || data.toString("base64") !== backup.data
       || createHash("sha256").update(data).digest("hex") !== backup.sha256) {
       throw new Error("AURA memory backup checksum verification failed");
     }
-    const key = await readFile(keyPath);
-    if (key.length !== 32) throw new Error("The matching 32-byte memory key is required");
+    let key;
+    try {
+      key = await readMemoryKey(keyPath);
+    } catch (error) {
+      if (error.code === "ENOENT") {
+        throw new Error("The matching 32-byte memory key is required");
+      }
+      throw error;
+    }
 
     await mkdir(dirname(destination), { recursive: true });
+    const temporaryPath = destination + "." + randomUUID() + ".restore.tmp";
     let handle;
-    let created = false;
+    let published = false;
     try {
-      handle = await open(destination, "wx", 0o600);
-      created = true;
+      handle = await open(temporaryPath, "wx", 0o600);
       await handle.writeFile(data);
       await handle.sync();
       await handle.close();
       handle = undefined;
-      if (process.platform !== "win32") await chmod(destination, 0o600);
-      const restored = new MemoryStore({ filePath: destination, keyFilePath: keyPath });
-      await restored.list({ limit: 1 });
-      return { filePath: destination, bytes: data.length, sha256: backup.sha256 };
+
+      // Validate the complete encrypted log before making the destination visible.
+      const verifier = new MemoryStore({ filePath: temporaryPath, keyFilePath: keyPath });
+      await verifier.list({ limit: 1 });
+
+      // link() atomically creates the destination without replacing an existing file.
+      // The staging file is in the same directory, so both paths share a filesystem.
+      await link(temporaryPath, destination);
+      published = true;
+      // Windows does not perform this directory fsync, so do not report it as synced.
+      let directorySynced = false;
+      if (process.platform !== "win32") {
+        const directoryHandle = await open(dirname(destination), "r");
+        try {
+          await directoryHandle.sync();
+          directorySynced = true;
+        } finally {
+          await directoryHandle.close();
+        }
+      }
+      // Once link() succeeds the restore is committed. Staging cleanup is
+      // best-effort; it must not turn a successful publication into a failure.
+      await unlink(temporaryPath).catch(() => {});
+      return {
+        filePath: destination, bytes: data.length, sha256: backup.sha256,
+        directorySynced
+      };
     } catch (error) {
       await handle?.close().catch(() => {});
-      if (created) await unlink(destination).catch(() => {});
+      await unlink(temporaryPath).catch(() => {});
+      if (published) {
+        // The destination is already visible. Report the committed restore and
+        // expose the durability uncertainty instead of falsely reporting failure.
+        return {
+          filePath: destination, bytes: data.length, sha256: backup.sha256,
+          directorySynced: false, durabilityWarning: error.message
+        };
+      }
       throw error;
     }
   }
@@ -391,10 +526,7 @@ export class MemoryStore {
     await mkdir(dirname(this.#keyPath), { recursive: true });
 
     try {
-      const existing = await readFile(this.#keyPath);
-      if (existing.length !== 32) {
-        throw new Error("Memory encryption key has an invalid length; refusing to replace it");
-      }
+      const existing = await readMemoryKey(this.#keyPath);
       this.#key = existing;
       if (process.platform !== "win32") await chmod(this.#keyPath, 0o600);
       return;
@@ -430,10 +562,7 @@ export class MemoryStore {
       this.#key = generated;
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
-      const existing = await readFile(this.#keyPath);
-      if (existing.length !== 32) {
-        throw new Error("Memory encryption key has an invalid length; refusing to replace it");
-      }
+      const existing = await readMemoryKey(this.#keyPath);
       this.#key = existing;
     } finally {
       await handle?.close();
