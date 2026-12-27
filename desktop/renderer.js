@@ -14,6 +14,7 @@ let recognition;
 let voiceEnabled = false;
 let recognitionActive = false;
 let currentAudio;
+let speechRequestVersion = 0;
 let pointerEventVersion = 0;
 let agentEventVersion = 0;
 
@@ -47,26 +48,33 @@ function setVoiceStatus(message, speaking = false) {
   orb.classList.toggle("speaking", speaking);
 }
 
-function localAnimeSpeech(text) {
+function localAnimeSpeech(text, requestVersion) {
   if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance !== "function") {
     throw new Error("Thiết bị này không hỗ trợ đọc văn bản.");
   }
   const utterance = new SpeechSynthesisUtterance(text);
-  const vietnamese = /[ăâđêôơưáàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ]/i.test(text);
+  const vietnamese = /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i.test(text);
   utterance.lang = vietnamese ? "vi-VN" : "en-US";
-  utterance.pitch = 1.22;
-  utterance.rate = 1.05;
+  utterance.pitch = 1.16;
+  utterance.rate = 1.02;
   const voices = window.speechSynthesis.getVoices();
   const preferred = voices.find((voice) => voice.lang.toLowerCase().startsWith(vietnamese ? "vi" : "en"));
   if (preferred) utterance.voice = preferred;
-  utterance.onstart = () => setVoiceStatus("AURA đang nói · giọng anime (giọng hệ thống).", true);
-  utterance.onend = () => setVoiceStatus("Đã phát xong giọng đọc.", false);
-  utterance.onerror = () => setVoiceStatus("Không thể phát giọng đọc trên thiết bị này.", false);
+  utterance.onstart = () => {
+    if (requestVersion === speechRequestVersion) setVoiceStatus("AURA đang nói · giọng hệ thống dự phòng.", true);
+  };
+  utterance.onend = () => {
+    if (requestVersion === speechRequestVersion) setVoiceStatus("Đã phát xong giọng dự phòng.", false);
+  };
+  utterance.onerror = () => {
+    if (requestVersion === speechRequestVersion) setVoiceStatus("Không thể phát giọng đọc trên thiết bị này.", false);
+  };
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(utterance);
 }
 
 async function speakText(text) {
+  const requestVersion = ++speechRequestVersion;
   if (currentAudio) {
     currentAudio.pause();
     currentAudio = undefined;
@@ -74,25 +82,38 @@ async function speakText(text) {
   window.speechSynthesis?.cancel();
   try {
     const result = await window.auraDesktop.speak(text);
+    if (requestVersion !== speechRequestVersion) return;
     if (result.available) {
-      currentAudio = new Audio(`data:${result.contentType};base64,${result.audioBase64}`);
-      currentAudio.onended = () => {
-        currentAudio = undefined;
-        setVoiceStatus("Đã phát xong giọng anime đa ngôn ngữ.", false);
+      const audio = new Audio(`data:${result.contentType};base64,${result.audioBase64}`);
+      currentAudio = audio;
+      audio.onended = () => {
+        if (currentAudio === audio) currentAudio = undefined;
+        if (requestVersion === speechRequestVersion) {
+          setVoiceStatus(result.provider === "voxcpm2"
+            ? "Đã phát xong AURA Anime Voice · VoxCPM2."
+            : "Đã phát xong Azure Neural Voice.", false);
+        }
       };
-      currentAudio.onerror = () => setVoiceStatus("Không thể phát âm thanh Azure Speech.", false);
-      setVoiceStatus("AURA đang nói · Azure Neural Voice.", true);
-      await currentAudio.play();
+      audio.onerror = () => {
+        if (currentAudio === audio) currentAudio = undefined;
+        if (requestVersion === speechRequestVersion) setVoiceStatus("Không thể phát âm thanh TTS.", false);
+      };
+      setVoiceStatus(result.provider === "voxcpm2"
+        ? "AURA đang nói · Anime Voice V1 (VoxCPM2)."
+        : "AURA đang nói · Azure Neural Voice dự phòng.", true);
+      await audio.play();
       return;
     }
-    setVoiceStatus("Chưa cấu hình Azure · đang dùng giọng hệ thống.", false);
+    setVoiceStatus("VoxCPM2/Azure chưa sẵn sàng · đang dùng giọng hệ thống.", false);
   } catch (error) {
-    setVoiceStatus(`Azure Speech lỗi: ${error.message}. Dùng giọng hệ thống.`, false);
+    if (requestVersion !== speechRequestVersion) return;
+    setVoiceStatus(`TTS chưa khả dụng: ${error.message}. Dùng giọng hệ thống.`, false);
   }
-  localAnimeSpeech(text);
+  if (requestVersion === speechRequestVersion) localAnimeSpeech(text, requestVersion);
 }
 
 function stopSpeech() {
+  speechRequestVersion += 1;
   if (currentAudio) {
     currentAudio.pause();
     currentAudio = undefined;
