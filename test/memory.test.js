@@ -491,3 +491,22 @@ test("MemoryStore restore refuses to overwrite an existing destination", async (
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("MemoryStore rejects oversized logs before loading them into memory", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "aura-memory-log-limit-"));
+  const filePath = join(directory, "oversized.jsonl");
+  try {
+    const store = new MemoryStore({ filePath });
+    await mkdir(directory, { recursive: true });
+    const handle = await open(filePath, "w");
+    try {
+      await handle.truncate(64 * 1024 * 1024 + 1);
+    } finally {
+      await handle.close();
+    }
+    await assert.rejects(store.list(), /Memory log exceeds the maximum supported size/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
