@@ -43,6 +43,13 @@ async function readBoundedMemoryLog(filePath) {
     if (offset > MAX_MEMORY_LOG_BYTES) {
       throw new RangeError("Memory log exceeds the maximum supported size");
     }
+    const finalInfo = await handle.stat();
+    if (finalInfo.size > MAX_MEMORY_LOG_BYTES) {
+      throw new RangeError("Memory log exceeds the maximum supported size");
+    }
+    if (finalInfo.size !== offset) {
+      throw new Error("Memory log changed while it was being read; retry the operation");
+    }
     return buffer.subarray(0, offset);
   } finally {
     await handle.close();
@@ -565,8 +572,8 @@ export class MemoryStore {
 
     // Never silently create a replacement key for an already encrypted store.
     try {
-      const contents = await readFile(this.#filePath);
-      const firstLine = contents.toString("utf8").split("\n").find((line) => line.trim());
+      const contents = await readBoundedMemoryLog(this.#filePath);
+      const firstLine = contents?.toString("utf8").split("\n").find((line) => line.trim());
       if (firstLine) {
         let firstEvent;
         try {
