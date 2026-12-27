@@ -23,6 +23,24 @@ test("pointer coordinates reject invalid conversion implementations", () => {
   ), /DPI/);
 });
 
+test("full-desktop target validation accepts any connected display and rejects gaps", () => {
+  const displays = [{ x: 0, y: 0, width: 1920, height: 1080 }, { x: 1920, y: 0, width: 1280, height: 1024 }];
+  const screen = { dipToScreenPoint: (point) => point };
+  assert.deepEqual(pointerModule.validateDipTarget({ x: 2500, y: 900 }, displays, screen), { x: 2500, y: 900 });
+  assert.throws(() => pointerModule.validateDipTarget({ x: 2500, y: 1100 }, displays, screen), /ngoài vùng hiển thị/);
+});
+
+test("long pointer paths are split into diagonal-safe steps", () => {
+  const points = pointerModule.planPhysicalPath({ x: 0, y: 0 }, { x: 1920, y: 1080 }, 250);
+  assert.ok(points.length > 1);
+  let previous = { x: 0, y: 0 };
+  for (const point of points) {
+    assert.ok(Math.hypot(point.x - previous.x, point.y - previous.y) <= 250);
+    previous = point;
+  }
+  assert.deepEqual(points.at(-1), { x: 1920, y: 1080 });
+});
+
 test("Windows key ACL grants only the current account and SYSTEM", async () => {
   const calls = [];
   const run = async (command, args, options) => {
