@@ -27,9 +27,10 @@ function validatePhysicalStep(targetPoint, currentPoint, maxStep) {
     || !Number.isInteger(currentPoint?.x) || !Number.isInteger(currentPoint?.y)) {
     throw new TypeError("Invalid physical pointer step");
   }
-  if (Math.abs(targetPoint.x - currentPoint.x) > maxStep
-    || Math.abs(targetPoint.y - currentPoint.y) > maxStep) {
-    throw new RangeError(`Mỗi lệnh chỉ được di chuyển tối đa ${maxStep} pixel vật lý.`);
+  const dx = targetPoint.x - currentPoint.x;
+  const dy = targetPoint.y - currentPoint.y;
+  if (Math.hypot(dx, dy) > maxStep) {
+    throw new RangeError(`Mỗi lệnh chỉ được di chuyển tối đa ${maxStep} pixel vật lý, tính theo đường thẳng.`);
   }
 }
 
