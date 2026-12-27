@@ -391,6 +391,34 @@ export class MemoryStore {
     });
   }
 
+  /**
+   * Append a new record only while its referenced memory is still active.
+   * The existence check and append share the same cross-process lock.
+   */
+  async rememberIfActive(id, input) {
+    await this.#load();
+    nonEmptyString(id, "id", 100);
+    const candidate = copy(input);
+    validateRecord(candidate);
+    return this.#serialize(async () => {
+      if (!this.#records.has(id)) return null;
+      const now = new Date().toISOString();
+      const record = {
+        id: randomUUID(),
+        kind: candidate.kind,
+        content: candidate.content.trim(),
+        source: candidate.source.trim(),
+        confidence: candidate.confidence ?? 0.7,
+        tags: [...new Set((candidate.tags ?? []).map((tag) => tag.trim()))],
+        createdAt: now,
+        updatedAt: now,
+        revision: 1
+      };
+      await this.#append({ operation: "put", record });
+      return copy(record);
+    });
+  }
+
   async revise(id, patch) {
     await this.#load();
     nonEmptyString(id, "id", 100);
@@ -524,34 +552,28 @@ export class MemoryStore {
     let contents = await readBoundedMemoryLog(this.#filePath);
     if (contents === null) return;
 
-    // A crash can leave only the final JSONL line incomplete. Repair that
-    // final fragment; corruption before the final newline remains a hard error.
+    // A complete final JSON value can safely receive its missing delimiter.
+    // An invalid fragment is ambiguous: it may be a torn write or tampering.
+    // Fail closed and preserve every byte; never silently discard history.
     if (contents.length > 0 && contents[contents.length - 1] !== 0x0a) {
       const lastNewline = contents.lastIndexOf(0x0a);
       const tail = contents.subarray(lastNewline + 1).toString("utf8");
-      let completeTail = false;
       try {
         JSON.parse(tail);
-        completeTail = true;
       } catch {
-        completeTail = false;
+        throw new Error("Memory log ends with an incomplete final event; file was preserved for manual recovery");
+      }
+      if (contents.length >= MAX_MEMORY_LOG_BYTES) {
+        throw new RangeError("Memory log would exceed the maximum supported size during recovery");
       }
       const handle = await open(this.#filePath, "r+");
       try {
-        if (completeTail) {
-          if (contents.length >= MAX_MEMORY_LOG_BYTES) {
-            throw new RangeError("Memory log would exceed the maximum supported size during recovery");
-          }
-          await handle.write("\n", contents.length);
-        } else {
-          await handle.truncate(lastNewline + 1);
-        }
+        await handle.write("\\n", contents.length);
         await handle.sync();
       } finally {
         await handle.close();
       }
-      if (!completeTail) contents = contents.subarray(0, lastNewline + 1);
-      else contents = Buffer.concat([contents, Buffer.from("\n")]);
+      contents = Buffer.concat([contents, Buffer.from("\\n")]);
     }
 
     const lines = contents.toString("utf8").split("\n");
