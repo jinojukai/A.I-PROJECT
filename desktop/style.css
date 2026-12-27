@@ -16,7 +16,9 @@ body { background: transparent; color: #edf2ff; }
 }
 .orb span { width: 9px; height: 9px; border-radius: 50%; background: #e7fbff; }
 .orb.listening { animation: pulse 1.2s ease-in-out infinite; }
+.orb.speaking { animation: speak 0.65s ease-in-out infinite alternate; }
 @keyframes pulse { 50% { box-shadow: 0 0 25px #6de3ff; transform: scale(1.08); } }
+@keyframes speak { from { box-shadow: 0 0 10px #c48bff; transform: scale(.96); } to { box-shadow: 0 0 28px #c48bff; transform: scale(1.1); } }
 .copy { min-width: 0; flex: 1; }
 .brand { font-size: 13px; font-weight: 750; letter-spacing: 1.8px; }
 .status { margin-left: 5px; color: #f0c879; font-size: 8px; letter-spacing: .7px; }
@@ -38,19 +40,18 @@ button.pointer-permission {
 }
 button.pointer-permission:hover { background: #2b3d5d; }
 button.agent-permission { margin-top: 5px; }
-button.pointer-permission.granted {
-  border-color: #397b67; background: #183b35; color: #9ce7ca;
-}
-.voice-panel { margin-top: 10px; -webkit-app-region: no-drag; }
-.voice-status { color: #9fb5d6; font-size: 10px; }
+button.pointer-permission.granted { border-color: #397b67; background: #183b35; color: #9ce7ca; }
+.voice-panel { margin-top: 8px; -webkit-app-region: no-drag; }
+.voice-heading { color: #d7b7ff; font-size: 9px; font-weight: 700; letter-spacing: 1px; }
+.voice-status { margin-top: 4px; color: #9fb5d6; font-size: 10px; }
 .transcript {
   height: 58px; overflow-y: auto; margin-top: 6px; padding: 7px;
   border: 1px solid #303c55; border-radius: 7px; background: #0b111d;
   color: #e2eaff; font-size: 11px; line-height: 1.4; white-space: pre-wrap;
 }
 button.action-button {
-  width: 100%; height: 27px; margin-top: 6px; border: 1px solid #426a9b;
-  background: #1b3555; font: 11px "Segoe UI", sans-serif;
+  width: 100%; height: 27px; margin-top: 6px; border: 1px solid #73539a;
+  background: #30234a; font: 11px "Segoe UI", sans-serif;
 }
 button.secondary-action { border-color: #425477; background: #202b40; }
 .privacy-note { margin: 5px 0 0; color: #8f9db4; font-size: 9px; line-height: 1.3; }
