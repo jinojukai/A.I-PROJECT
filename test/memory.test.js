@@ -95,6 +95,27 @@ test("MemoryStore exposes chronological revision history and preserves it after 
   });
 });
 
+test("MemoryStore restores a historical revision as a new active revision after forget", async () => {
+  await withTempDir(async (dir) => {
+    const filePath = join(dir, "memory.jsonl");
+    const store = new MemoryStore({ filePath });
+    const saved = await store.remember({
+      kind: "fact", content: "original value", source: "test"
+    });
+    await store.revise(saved.id, { content: "updated value" });
+    assert.equal(await store.forget(saved.id), true);
+    assert.equal(await store.get(saved.id), null);
+
+    const restored = await store.restoreRevision(saved.id, 1);
+    assert.equal(restored.id, saved.id);
+    assert.equal(restored.content, "original value");
+    assert.equal(restored.revision, 3);
+    assert.equal((await store.get(saved.id)).content, "original value");
+    assert.deepEqual((await store.history(saved.id)).map((item) => item.revision), [1, 2, 3]);
+    assert.equal(await store.restoreRevision(saved.id, 99), null);
+  });
+});
+
 test("MemoryStore forgets records and replays the tombstone", async () => {
   await withStore(async (store, filePath) => {
     const saved = await store.remember({ kind: "episode", content: "meeting notes", source: "user" });
