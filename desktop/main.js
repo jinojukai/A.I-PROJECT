@@ -3,22 +3,26 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import permissionStateModule from "./permission-state.cjs";
 
+const { createPermissionState } = permissionStateModule;
 const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MINI = { width: 188, height: 58 };
 const FULL = { width: 360, height: 148 };
-const POINTER_PERMISSION_MS = 60_000;
-const AGENT_PERMISSION_MS = 60_000;
 const POINTER_MAX_STEP = 250;
 const POINTER_MIN_INTERVAL_MS = 120;
 let mainWindow;
 let expanded = false;
-let pointerPermissionExpiresAt = 0;
-let agentPermissionExpiresAt = 0;
-let agentPermissionTimer;
-let pointerPermissionTimer;
 let lastPointerMoveAt = 0;
+
+const permissions = createPermissionState({
+  onChange(kind, granted) {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(`aura:${kind}-permission-changed`, granted);
+    }
+  }
+});
 
 function resizeWidget() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -29,22 +33,10 @@ function resizeWidget() {
 }
 
 function assertTrustedSender(event) {
-  if (!mainWindow || mainWindow.isDestroyed() || event.sender.id !== mainWindow.webContents.id) {
+  if (!mainWindow || mainWindow.isDestroyed()
+    || event.sender.id !== mainWindow.webContents.id
+    || event.senderFrame !== event.sender.mainFrame) {
     throw new Error("Nguồn yêu cầu không hợp lệ.");
-  }
-}
-
-function pointerPermissionActive() {
-  return Date.now() < pointerPermissionExpiresAt;
-}
-
-function agentPermissionActive() {
-  return Date.now() < agentPermissionExpiresAt;
-}
-
-function sendPointerPermissionState() {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send("aura:pointer-permission-changed", pointerPermissionActive());
   }
 }
 
@@ -61,67 +53,55 @@ function createWindow() {
   });
   mainWindow.setAlwaysOnTop(true, "floating");
   mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  mainWindow.webContents.on("will-navigate", (event, navigationUrl) => {
+    if (navigationUrl !== `file://${path.join(here, "index.html").replace(/\\\\/g, "/")}`) {
+      event.preventDefault();
+    }
+  });
   mainWindow.loadFile(path.join(here, "index.html"));
   mainWindow.once("ready-to-show", () => mainWindow?.show());
   mainWindow.on("closed", () => {
     mainWindow = undefined;
-    pointerPermissionExpiresAt = 0;
-    agentPermissionExpiresAt = 0;
-    clearTimeout(agentPermissionTimer);
-    agentPermissionTimer = undefined;
-    clearTimeout(pointerPermissionTimer);
-    pointerPermissionTimer = undefined;
+    permissions.clear();
   });
 }
 
-ipcMain.handle("aura:toggle-size", () => {
+ipcMain.handle("aura:get-state", (event) => {
+  assertTrustedSender(event);
+  return { expanded, ...permissions.snapshot() };
+});
+
+ipcMain.handle("aura:toggle-size", (event) => {
+  assertTrustedSender(event);
   expanded = !expanded;
   resizeWidget();
   return expanded;
 });
-ipcMain.handle("aura:quit", () => app.quit());
+
+ipcMain.handle("aura:quit", (event) => {
+  assertTrustedSender(event);
+  app.quit();
+});
 
 ipcMain.handle("aura:agent-permission", (event, enabled) => {
   assertTrustedSender(event);
   if (typeof enabled !== "boolean") throw new Error("Trạng thái quyền Agent không hợp lệ.");
-  clearTimeout(agentPermissionTimer);
-  agentPermissionTimer = undefined;
-  agentPermissionExpiresAt = enabled ? Date.now() + AGENT_PERMISSION_MS : 0;
-  if (enabled) {
-    agentPermissionTimer = setTimeout(() => {
-      agentPermissionExpiresAt = 0;
-      agentPermissionTimer = undefined;
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("aura:agent-permission-changed", false);
-    }, AGENT_PERMISSION_MS);
-  }
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("aura:agent-permission-changed", agentPermissionActive());
-  return { granted: agentPermissionActive(), expiresInMs: agentPermissionActive() ? AGENT_PERMISSION_MS : 0 };
+  permissions.set("agent", enabled);
+  return permissions.snapshot();
 });
 
 ipcMain.handle("aura:pointer-permission", (event, enabled) => {
   assertTrustedSender(event);
   if (typeof enabled !== "boolean") throw new Error("Trạng thái quyền không hợp lệ.");
-
-  clearTimeout(pointerPermissionTimer);
-  pointerPermissionTimer = undefined;
-  if (enabled) {
-    pointerPermissionExpiresAt = Date.now() + POINTER_PERMISSION_MS;
-    pointerPermissionTimer = setTimeout(() => {
-      pointerPermissionExpiresAt = 0;
-      pointerPermissionTimer = undefined;
-      sendPointerPermissionState();
-    }, POINTER_PERMISSION_MS);
-  } else {
-    pointerPermissionExpiresAt = 0;
-  }
-  sendPointerPermissionState();
-  return { granted: pointerPermissionActive(), expiresInMs: pointerPermissionActive() ? POINTER_PERMISSION_MS : 0 };
+  permissions.set("pointer", enabled);
+  return permissions.snapshot();
 });
 
 async function movePointer(event, target, fromAgent = false) {
   assertTrustedSender(event);
-  if (fromAgent && !agentPermissionActive()) throw new Error("AI Agent chưa được cấp quyền.");
-  if (!pointerPermissionActive()) throw new Error("Chưa được cấp quyền điều khiển con trỏ.");
+  if (fromAgent && !permissions.isActive("agent")) throw new Error("AI Agent chưa được cấp quyền.");
+  if (!permissions.isActive("pointer")) throw new Error("Chưa được cấp quyền điều khiển con trỏ.");
   if (process.platform !== "win32") throw new Error("Điều khiển con trỏ hiện chỉ hỗ trợ Windows.");
   const x = target?.x;
   const y = target?.y;
@@ -157,10 +137,7 @@ async function movePointer(event, target, fromAgent = false) {
 }
 
 ipcMain.handle("aura:move-pointer", (event, target) => movePointer(event, target));
-ipcMain.handle("aura:agent-move-pointer", (event, target) => {
-  if (!pointerPermissionActive()) throw new Error("Chưa cấp quyền điều khiển chuột.");
-  return movePointer(event, target, true);
-});
+ipcMain.handle("aura:agent-move-pointer", (event, target) => movePointer(event, target, true));
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
