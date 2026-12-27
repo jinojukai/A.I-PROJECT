@@ -62,6 +62,17 @@ export class MemoryIntelligence {
     const matches = await this.#store.search(query, {
       ...(kind === undefined ? {} : { kind }), limit: Math.min(100, limit * 3)
     });
+    if (!Array.isArray(matches)) throw new TypeError("store.search() must return an array");
+    for (const memory of matches) {
+      if (!memory || typeof memory !== "object" || Array.isArray(memory)
+        || typeof memory.content !== "string" || typeof memory.source !== "string"
+        || !Array.isArray(memory.tags ?? [])
+        || (memory.tags ?? []).some((tag) => typeof tag !== "string")
+        || (memory.confidence !== undefined && (typeof memory.confidence !== "number"
+          || !Number.isFinite(memory.confidence) || memory.confidence < 0 || memory.confidence > 1))) {
+        throw new TypeError("store.search() returned an invalid memory record");
+      }
+    }
     const now = this.#clock();
     const nowMs = now instanceof Date ? now.getTime() : NaN;
     if (!Number.isFinite(nowMs)) throw new TypeError("now() must return a valid Date");
@@ -72,13 +83,14 @@ export class MemoryIntelligence {
       const matchedTerms = terms.filter((term) => words.has(term));
       const coverage = matchedTerms.length / terms.length;
       const confidence = memory.confidence ?? 0.7;
-      const updated = Date.parse(memory.updatedAt);
+      const updated = typeof memory.updatedAt === "string" ? Date.parse(memory.updatedAt) : NaN;
       const ageDays = Number.isFinite(updated) ? Math.max(0, (nowMs - updated) / 86_400_000) : 3650;
       const freshness = 1 / (1 + ageDays / 30);
       const score = Number((coverage * 0.65 + confidence * 0.2 + freshness * 0.15).toFixed(6));
       return { memory, score, signals: { matchedTerms, coverage, confidence, freshness } };
     }).filter((entry) => entry.signals.matchedTerms.length)
-      .sort((a, b) => b.score - a.score || b.memory.updatedAt.localeCompare(a.memory.updatedAt))
+      .sort((a, b) => b.score - a.score
+        || (Date.parse(b.memory.updatedAt) || 0) - (Date.parse(a.memory.updatedAt) || 0))
       .slice(0, limit);
   }
 
