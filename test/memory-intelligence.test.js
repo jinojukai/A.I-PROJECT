@@ -146,3 +146,20 @@ test("feedback supports valid long IDs without putting them in bounded tags", as
     memoryId: "m".repeat(101), signal: "helpful"
   }), /at most 100 characters/);
 });
+
+test("recall rejects malformed storage adapter results with a clear error", async () => {
+  const store = {
+    async remember() { throw new Error("not used"); },
+    async get() { return null; },
+    async search() { return [{ content: "AURA", source: "test", tags: "not-an-array" }]; }
+  };
+  await assert.rejects(
+    new MemoryIntelligence({ store }).recall("AURA"),
+    /store.search\(\) returned an invalid memory record/
+  );
+  store.search = async () => ({ content: "not-an-array" });
+  await assert.rejects(
+    new MemoryIntelligence({ store }).recall("AURA"),
+    /store.search\(\) must return an array/
+  );
+});
