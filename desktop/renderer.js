@@ -109,7 +109,11 @@ async function speakText(text) {
     if (requestVersion !== speechRequestVersion) return;
     setVoiceStatus(`TTS chưa khả dụng: ${error.message}. Dùng giọng hệ thống.`, false);
   }
-  if (requestVersion === speechRequestVersion) localAnimeSpeech(text, requestVersion);
+  if (requestVersion === speechRequestVersion) {
+    try { localAnimeSpeech(text, requestVersion); } catch (error) {
+      setVoiceStatus(error.message || "Không thể phát giọng đọc dự phòng.", false);
+    }
+  }
 }
 
 function stopSpeech() {
