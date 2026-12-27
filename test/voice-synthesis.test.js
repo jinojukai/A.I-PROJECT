@@ -31,8 +31,8 @@ test("Azure Speech config rejects invalid region and voice values", () => {
 test("Azure SSML escapes user text and applies anime-inspired prosody", () => {
   const ssml = voiceModule.buildAzureSsml("Xin chào & hello <AURA>", "en-US-AvaMultilingualNeural");
   assert.match(ssml, /AvaMultilingualNeural/);
-  assert.match(ssml, /pitch="+18%"/);
-  assert.match(ssml, /rate="+5%"/);
+  assert.match(ssml, /pitch="\+18%"/);
+  assert.match(ssml, /rate="\+5%"/);
   assert.match(ssml, /Xin chào &amp; hello &lt;AURA&gt;/);
 });
 
