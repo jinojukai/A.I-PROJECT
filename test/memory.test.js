@@ -305,7 +305,7 @@ test("MemoryStore preserves an incomplete final JSONL fragment for manual recove
     await writeFile(filePath, original);
     const store = new MemoryStore({ filePath });
     await assert.rejects(store.get("recoverable"), /incomplete final event/);
-    assert.equal(await readFile(filePath, "utf8"), ["not-json", "also-not-json"].join("\n"));
+    assert.equal(await readFile(filePath, "utf8"), original);
   });
 });
 test("MemoryStore preserves corruption before the final line", async () => {
@@ -313,7 +313,7 @@ test("MemoryStore preserves corruption before the final line", async () => {
     await writeFile(filePath, "not-json\nalso-not-json");
     const store = new MemoryStore({ filePath });
     await assert.rejects(store.list(), /incomplete final event/);
-    assert.equal(await readFile(filePath, "utf8"), "not-json\\n also-not-json".replace("\\\\n ", "\\\\n"));
+    assert.equal(await readFile(filePath, "utf8"), ["not-json", "also-not-json"].join("\n"));
   });
 });
 
