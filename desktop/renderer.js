@@ -4,6 +4,7 @@ const pointerPermission = document.getElementById("pointer-permission");
 const agentPermission = document.getElementById("agent-permission");
 const voicePanel = document.getElementById("voice-panel");
 const voiceToggle = document.getElementById("voice-toggle");
+const voiceTest = document.getElementById("voice-test");
 const voiceStatus = document.getElementById("voice-status");
 const transcript = document.getElementById("transcript");
 const orb = document.getElementById("orb");
@@ -41,6 +42,23 @@ function setPointerPermission(granted) {
 function setVoiceStatus(message, listening = false) {
   voiceStatus.textContent = message;
   orb.classList.toggle("listening", listening);
+}
+
+function speakText(text) {
+  if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance !== "function") {
+    setVoiceStatus("Thiết bị này không hỗ trợ đọc văn bản.", false);
+    return;
+  }
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = "vi-VN";
+  const vietnameseVoice = window.speechSynthesis.getVoices()
+    .find((voice) => voice.lang.toLowerCase().startsWith("vi"));
+  if (vietnameseVoice) utterance.voice = vietnameseVoice;
+  utterance.onstart = () => setVoiceStatus("AURA đang phát giọng nói…", false);
+  utterance.onend = () => setVoiceStatus("Đã phát xong giọng đọc thử.", false);
+  utterance.onerror = () => setVoiceStatus("Không thể phát giọng đọc trên thiết bị này.", false);
+  window.speechSynthesis.speak(utterance);
 }
 
 function stopRecognition() {
@@ -81,8 +99,6 @@ function configureRecognition() {
     }
     if (finalText) {
       transcript.textContent = finalText.trim();
-      // No model is connected yet: do not invent an AI answer or send audio/text
-      // to a backend. The recognized words remain visible for review.
       setVoiceStatus("Đã nhận giọng nói · mô hình hội thoại chưa kết nối.", false);
     } else if (interimText) {
       transcript.textContent = interimText;
@@ -104,7 +120,6 @@ function configureRecognition() {
   recognition.onend = () => {
     recognitionActive = false;
     if (voiceEnabled) {
-      // Restart only while the user has explicitly left Voice Talk enabled.
       window.setTimeout(() => {
         if (!voiceEnabled || recognitionActive) return;
         try { recognition.start(); } catch {
@@ -117,6 +132,11 @@ function configureRecognition() {
   };
   return true;
 }
+
+voiceTest.addEventListener("click", async () => {
+  if (voiceEnabled) await disableVoice("Micro đã tắt để thử giọng đọc.");
+  speakText("Đây là giọng đọc thử nghiệm của AURA. Mô hình hội thoại AI chưa được kết nối.");
+});
 
 voiceToggle.addEventListener("click", async () => {
   if (voiceEnabled) {
@@ -187,6 +207,7 @@ agentPermission.addEventListener("click", async () => {
 document.getElementById("quit").addEventListener("click", async (event) => {
   event.currentTarget.disabled = true;
   await disableVoice();
+  window.speechSynthesis?.cancel();
   try {
     await window.auraDesktop.quit();
   } catch (error) {
