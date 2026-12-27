@@ -98,23 +98,6 @@ ipcMain.handle("aura:agent-permission", (event, enabled) => {
   return { granted: agentPermissionActive(), expiresInMs: agentPermissionActive() ? AGENT_PERMISSION_MS : 0 };
 });
 
-ipcMain.handle("aura:agent-permission", (event, enabled) => {
-  assertTrustedSender(event);
-  if (typeof enabled !== "boolean") throw new Error("Trạng thái quyền Agent không hợp lệ.");
-  clearTimeout(agentPermissionTimer);
-  agentPermissionTimer = undefined;
-  agentPermissionExpiresAt = enabled ? Date.now() + AGENT_PERMISSION_MS : 0;
-  if (enabled) {
-    agentPermissionTimer = setTimeout(() => {
-      agentPermissionExpiresAt = 0;
-      agentPermissionTimer = undefined;
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("aura:agent-permission-changed", false);
-    }, AGENT_PERMISSION_MS);
-  }
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("aura:agent-permission-changed", agentPermissionActive());
-  return { granted: agentPermissionActive(), expiresInMs: agentPermissionActive() ? AGENT_PERMISSION_MS : 0 };
-});
-
 ipcMain.handle("aura:pointer-permission", (event, enabled) => {
   assertTrustedSender(event);
   if (typeof enabled !== "boolean") throw new Error("Trạng thái quyền không hợp lệ.");
