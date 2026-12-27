@@ -73,6 +73,19 @@ This is a beta foundation, not a complete personal AI assistant. A graphical int
 
 Contributions should preserve the local-first design, explicit approval boundaries, cross-platform behavior, and test coverage.
 
+## Windows desktop app
+
+The Electron desktop shell opens as a compact floating widget at the upper-left corner (16 px from each edge), stays above other windows, and is omitted from the taskbar. The minus/plus control collapses or expands the widget; the close control exits AURA. The widget is draggable by its background. This is currently a desktop shell for the local-first engine, not a conversational AI interface or model integration.
+
+On Windows, create the installer with:
+
+```bash
+npm install
+npm run dist:win
+```
+
+The installer is written to `release/`. The GitHub Actions workflow `.github/workflows/windows-desktop.yml` also builds the installer and uploads it as the `AURA-Windows-Installer` artifact (available for 14 days) when run on the feature branch or started manually. No compiled installer is committed to the repository.
+
 ## Windows helpers
 
 - `scripts/AURA-Minimize.bat` minimizes the visible window of a running process named `AURA`; it does not stop the process or pause memory writes. This helper targets a desktop window only. The current repository does not yet include a desktop UI, so it will report that no AURA window exists until a desktop host is added.
