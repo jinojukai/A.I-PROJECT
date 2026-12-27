@@ -48,3 +48,12 @@ test("Windows key ACL fails closed if account identity cannot be determined", as
     run: async () => ({ stdout: "\r\n" })
   }), /determine the current Windows account/);
 });
+
+test("pointer movement limit is enforced in physical pixels after DPI scaling", () => {
+  assert.throws(() => pointerModule.validatePhysicalStep(
+    { x: 375, y: 120 }, { x: 0, y: 0 }, 250
+  ), /250 pixel vật lý/);
+  assert.doesNotThrow(() => pointerModule.validatePhysicalStep(
+    { x: 250, y: 120 }, { x: 0, y: 0 }, 250
+  ));
+});
