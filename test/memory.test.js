@@ -96,9 +96,7 @@ test("MemoryStore exposes chronological revision history and preserves it after 
 });
 
 test("MemoryStore restores a historical revision as a new active revision after forget", async () => {
-  await withTempDir(async (dir) => {
-    const filePath = join(dir, "memory.jsonl");
-    const store = new MemoryStore({ filePath });
+  await withStore(async (store) => {
     const saved = await store.remember({
       kind: "fact", content: "original value", source: "test"
     });
