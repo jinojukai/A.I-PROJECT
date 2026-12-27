@@ -9,7 +9,7 @@ import voiceSynthesisModule from "./voice-synthesis.cjs";
 
 const { createPermissionState } = permissionStateModule;
 const { validateDipTarget, planPhysicalPath } = pointerCoordinatesModule;
-const { getAzureSpeechConfig, buildAzureSsml } = voiceSynthesisModule;
+const { getAzureSpeechConfig, buildAzureSsml, validateSpeechText } = voiceSynthesisModule;
 const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const indexUrl = pathToFileURL(path.join(here, "index.html")).href;
@@ -119,13 +119,48 @@ ipcMain.handle("aura:pointer-permission", (event, enabled) => {
   return permissions.snapshot();
 });
 
-ipcMain.handle("aura:speak", async (event, text) => {
-  assertTrustedSender(event);
-  if (typeof text !== "string" || !text.trim() || text.length > 2000) {
-    throw new Error("Văn bản đọc phải có từ 1 đến 2.000 ký tự.");
+const MAX_SPEECH_AUDIO_BYTES = 24 * 1024 * 1024;
+
+async function readLimitedAudio(response) {
+  const declaredLength = Number(response.headers.get("content-length") || 0);
+  if (declaredLength > MAX_SPEECH_AUDIO_BYTES) throw new Error("Tệp âm thanh vượt giới hạn cho phép.");
+  if (!response.body) throw new Error("Dịch vụ giọng nói không trả về dữ liệu âm thanh.");
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_SPEECH_AUDIO_BYTES) {
+      await reader.cancel();
+      throw new Error("Tệp âm thanh vượt giới hạn cho phép.");
+    }
+    chunks.push(Buffer.from(value));
   }
+  if (!total) throw new Error("Dịch vụ giọng nói trả về âm thanh rỗng.");
+  return Buffer.concat(chunks, total);
+}
+
+async function synthesizeWithVoxCPM(text) {
+  const response = await fetch("http://127.0.0.1:8765/synthesize", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Accept": "audio/wav" },
+    body: JSON.stringify({ text }),
+    signal: AbortSignal.timeout(120000)
+  });
+  if (!response.ok) throw new Error(`VoxCPM2 trả về lỗi HTTP ${response.status}.`);
+  const contentType = response.headers.get("content-type") || "";
+  if (!contentType.toLowerCase().startsWith("audio/wav")) {
+    throw new Error("VoxCPM2 trả về định dạng âm thanh không được hỗ trợ.");
+  }
+  const audio = await readLimitedAudio(response);
+  return { available: true, provider: "voxcpm2", audioBase64: audio.toString("base64"), contentType: "audio/wav" };
+}
+
+async function synthesizeWithAzure(text) {
   const config = getAzureSpeechConfig(process.env);
-  if (!config) return { available: false };
+  if (!config) return null;
   const response = await fetch(`https://${config.region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
     method: "POST",
     headers: {
@@ -133,17 +168,28 @@ ipcMain.handle("aura:speak", async (event, text) => {
       "Content-Type": "application/ssml+xml",
       "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3"
     },
-    body: buildAzureSsml(text.trim(), config.voice),
+    body: buildAzureSsml(text, config.voice),
     signal: AbortSignal.timeout(15000)
   });
-  if (!response.ok) {
-    throw new Error(`Azure Speech trả về lỗi HTTP ${response.status}.`);
+  if (!response.ok) throw new Error(`Azure Speech trả về lỗi HTTP ${response.status}.`);
+  const audio = await readLimitedAudio(response);
+  return { available: true, provider: "azure", audioBase64: audio.toString("base64"), contentType: "audio/mpeg" };
+}
+
+ipcMain.handle("aura:speak", async (event, text) => {
+  assertTrustedSender(event);
+  const cleanText = validateSpeechText(text);
+  try {
+    return await synthesizeWithVoxCPM(cleanText);
+  } catch (error) {
+    console.warn("VoxCPM2 local service unavailable; trying configured fallback.", error.message);
   }
-  const audio = Buffer.from(await response.arrayBuffer());
-  if (!audio.length || audio.length > 8 * 1024 * 1024) {
-    throw new Error("Dữ liệu âm thanh trả về không hợp lệ.");
+  try {
+    return await synthesizeWithAzure(cleanText) || { available: false, provider: "system" };
+  } catch (error) {
+    console.warn("Azure Speech fallback unavailable.", error.message);
+    return { available: false, provider: "system" };
   }
-  return { available: true, audioBase64: audio.toString("base64"), contentType: "audio/mpeg" };
 });
 
 async function movePointer(event, target, fromAgent = false) {
