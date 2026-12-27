@@ -184,3 +184,42 @@ test("ApprovalGate fails closed when trusted policy throws", () => {
     reason: "Approval policy evaluation failed; human approval is required"
   });
 });
+
+
+test("CognitiveScheduler close with rejectPending false drains queued events", async () => {
+  const scheduler = new CognitiveScheduler();
+  let release;
+  let started;
+  const startedPromise = new Promise((resolve) => { started = resolve; });
+  const blocker = new Promise((resolve) => { release = resolve; });
+  scheduler.register("block", async () => { started(); await blocker; return "first"; });
+  scheduler.register("queued", () => "second");
+
+  const first = scheduler.process({ type: "block" });
+  await startedPromise;
+  const second = scheduler.process({ type: "queued" });
+  scheduler.close({ rejectPending: false });
+  release();
+
+  assert.deepEqual(await first, { handled: true, output: "first" });
+  assert.deepEqual(await second, { handled: true, output: "second" });
+  await assert.rejects(scheduler.process({ type: "queued" }), /scheduler is closed/);
+});
+
+test("CognitiveScheduler close with rejectPending true rejects queued events", async () => {
+  const scheduler = new CognitiveScheduler();
+  let release;
+  let started;
+  const startedPromise = new Promise((resolve) => { started = resolve; });
+  const blocker = new Promise((resolve) => { release = resolve; });
+  scheduler.register("block", async () => { started(); await blocker; });
+  scheduler.register("queued", () => "must not run");
+
+  const first = scheduler.process({ type: "block" });
+  await startedPromise;
+  const second = scheduler.process({ type: "queued" });
+  scheduler.close();
+  await assert.rejects(second, /scheduler closed before event processing/);
+  release();
+  await first;
+});
