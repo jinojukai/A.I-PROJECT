@@ -1,6 +1,6 @@
 const KINDS = new Set(["fact", "episode", "preference", "feedback"]);
 const SIGNALS = new Set(["helpful", "unhelpful", "outdated"]);
-const tokenize = (value) => [...new Set(value.toLocaleLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? [])];
+const tokenize = (value) => [...new Set(value.toLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? [])];
 
 function validateLimit(limit) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
@@ -78,7 +78,7 @@ export class MemoryIntelligence {
     if (!Number.isFinite(nowMs)) throw new TypeError("now() must return a valid Date");
 
     return matches.map((memory) => {
-      const words = new Set([memory.content, memory.source, ...(memory.tags ?? [])].join(" ").toLocaleLowerCase()
+      const words = new Set([memory.content, memory.source, ...(memory.tags ?? [])].join(" ").toLowerCase()
         .match(/[\p{L}\p{N}_-]+/gu) ?? []);
       const matchedTerms = terms.filter((term) => words.has(term));
       const coverage = matchedTerms.length / terms.length;
