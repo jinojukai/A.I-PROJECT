@@ -76,7 +76,7 @@ test("MemoryStore revises records with a revision counter", async () => {
   });
 });
 
-test("MemoryStore exposes chronological revision history and hides it after forget", async () => {
+test("MemoryStore exposes chronological revision history and preserves it after forget", async () => {
   await withStore(async (store, filePath) => {
     const first = await store.remember({ kind: "fact", content: "version one", source: "test" });
     await store.revise(first.id, { content: "version two" });
@@ -89,7 +89,9 @@ test("MemoryStore exposes chronological revision history and hides it after forg
       history.slice(-2));
     assert.deepEqual(await new MemoryStore({ filePath }).history(first.id), history);
     assert.equal(await store.forget(first.id), true);
-    assert.deepEqual(await store.history(first.id), []);
+    assert.deepEqual(await store.history(first.id), history);
+    assert.equal(await store.get(first.id), null);
+    assert.deepEqual(await new MemoryStore({ filePath }).history(first.id), history);
   });
 });
 
