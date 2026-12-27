@@ -3,13 +3,50 @@
   "version": "1.0.0-beta.1",
   "private": true,
   "type": "module",
-  "description": "AURA local-first cognitive engine",
+  "description": "AURA local-first cognitive engine and Windows desktop shell",
   "engines": {
     "node": ">=22"
   },
+  "main": "desktop/main.js",
   "scripts": {
     "test": "node --test",
     "test:watch": "node --test --watch",
-    "check": "node --check src/core/event-bus.js && node --check src/core/cognitive-scheduler.js && node --check src/core/approval-gate.js && node --check src/memory/aura-memory.js && node --check src/memory/memory-intelligence.js && node --check src/memory/memory-store.js && node --check scripts/restore-memory.js"
+    "check": "node --check src/core/event-bus.js && node --check src/core/cognitive-scheduler.js && node --check src/core/approval-gate.js && node --check src/memory/aura-memory.js && node --check src/memory/memory-intelligence.js && node --check src/memory/memory-store.js && node --check scripts/restore-memory.js && node --check desktop/main.js && node --check desktop/preload.js",
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "^39.2.7",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.aura.desktop",
+    "productName": "AURA",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "desktop/**/*",
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "AURA-Setup-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   }
 }
