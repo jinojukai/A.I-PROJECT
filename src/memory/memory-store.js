@@ -479,7 +479,7 @@ export class MemoryStore {
         revision: nextRevision
       };
       validateRecord(restored);
-      await this.#append({ operation: "put", record: restored });
+      await this.#append({ operation: "restore", record: restored, sourceRevision: revision });
       return copy(restored);
     });
   }
@@ -799,29 +799,48 @@ export class MemoryStore {
     if (!event || typeof event !== "object" || Array.isArray(event)) {
       throw new Error(`Invalid memory event at line ${lineNumber}`);
     }
-    if (event.operation === "put") {
+    if (event.operation === "put" || event.operation === "restore") {
       try {
         validateRecord(event.record);
-        nonEmptyString(event.record.id, "id", 100);
+        const id = nonEmptyString(event.record.id, "id", 100);
         if (!Number.isInteger(event.record.revision) || event.record.revision < 1
           || !isCanonicalTimestamp(event.record.createdAt)
           || !isCanonicalTimestamp(event.record.updatedAt)
           || Date.parse(event.record.updatedAt) < Date.parse(event.record.createdAt)) {
           throw new TypeError("invalid record metadata or non-canonical timestamp");
         }
-        if (this.#forgotten.has(event.record.id)) {
-          throw new TypeError("a forgotten memory ID cannot be recreated");
-        }
-        const previous = this.#records.get(event.record.id);
-        const expectedRevision = previous ? previous.revision + 1 : 1;
-        if (event.record.revision !== expectedRevision) {
-          throw new TypeError(`revision must be ${expectedRevision}`);
-        }
-        if (previous && event.record.createdAt !== previous.createdAt) {
-          throw new TypeError("createdAt cannot change between revisions");
-        }
-        if (previous && Date.parse(event.record.updatedAt) < Date.parse(previous.updatedAt)) {
-          throw new TypeError("updatedAt cannot move backwards between revisions");
+        const previous = this.#records.get(id);
+        const revisions = this.#history.get(id) ?? [];
+        if (event.operation === "put") {
+          if (this.#forgotten.has(id)) {
+            throw new TypeError("a forgotten memory ID cannot be recreated");
+          }
+          const expectedRevision = previous ? previous.revision + 1 : 1;
+          if (event.record.revision !== expectedRevision) {
+            throw new TypeError(`revision must be ${expectedRevision}`);
+          }
+          if (previous && event.record.createdAt !== previous.createdAt) {
+            throw new TypeError("createdAt cannot change between revisions");
+          }
+          if (previous && Date.parse(event.record.updatedAt) < Date.parse(previous.updatedAt)) {
+            throw new TypeError("updatedAt cannot move backwards between revisions");
+          }
+        } else {
+          if (!Number.isInteger(event.sourceRevision) || event.sourceRevision < 1
+            || !revisions.some((item) => item.revision === event.sourceRevision)) {
+            throw new TypeError("restore event must reference an existing historical revision");
+          }
+          const expectedRevision = Math.max(0, ...revisions.map((item) => item.revision)) + 1;
+          if (event.record.revision !== expectedRevision) {
+            throw new TypeError(`restored revision must be ${expectedRevision}`);
+          }
+          if (event.record.createdAt !== revisions[0].createdAt) {
+            throw new TypeError("createdAt cannot change when restoring a revision");
+          }
+          const lastRevision = revisions[revisions.length - 1];
+          if (Date.parse(event.record.updatedAt) < Date.parse(lastRevision.updatedAt)) {
+            throw new TypeError("updatedAt cannot move backwards when restoring a revision");
+          }
         }
       } catch (error) {
         throw new Error(`Invalid memory record at line ${lineNumber}: ${error.message}`);
@@ -830,6 +849,7 @@ export class MemoryStore {
       const revisions = this.#history.get(event.record.id) ?? [];
       revisions.push(copy(event.record));
       this.#history.set(event.record.id, revisions);
+      if (event.operation === "restore") this.#forgotten.delete(event.record.id);
       return;
     }
     if (event.operation === "forget") {
@@ -867,19 +887,49 @@ export class MemoryStore {
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
-    const handle = await open(this.#filePath, "a", 0o600);
+
+    // Validate and stage the in-memory transition before touching the log.
+    // If persistence fails, restore the prior in-memory state.
+    const id = event.operation === "forget" ? event.id : event.record?.id;
+    const previousRecord = this.#records.get(id);
+    const previousHistory = this.#history.get(id);
+    const historySnapshot = previousHistory?.map(copy);
+    const wasForgotten = this.#forgotten.has(id);
+    this.#apply(event, "new");
+
+    let handle;
+    let originalSize = 0;
     try {
+      handle = await open(this.#filePath, "a", 0o600);
       const current = await handle.stat();
-      const encoded = Buffer.from(`${JSON.stringify(this.#encryptEvent(event))}\n`, "utf8");
+      originalSize = current.size;
+      const encoded = Buffer.from(JSON.stringify(this.#encryptEvent(event)) + "\n", "utf8");
       if (current.size + encoded.length > MAX_MEMORY_LOG_BYTES) {
         throw new RangeError("Memory log would exceed the maximum supported size");
       }
       await handle.writeFile(encoded);
       await handle.sync();
+    } catch (error) {
+      if (handle) {
+        try {
+          await handle.truncate(originalSize);
+          await handle.sync();
+        } catch (rollbackError) {
+          error.rollbackError = rollbackError;
+        }
+      }
+      if (id !== undefined) {
+        if (previousRecord) this.#records.set(id, previousRecord);
+        else this.#records.delete(id);
+        if (historySnapshot) this.#history.set(id, historySnapshot);
+        else this.#history.delete(id);
+        if (wasForgotten) this.#forgotten.add(id);
+        else this.#forgotten.delete(id);
+      }
+      throw error;
     } finally {
-      await handle.close();
+      await handle?.close();
     }
-    this.#apply(event, "new");
   }
 
   #validateFilter(kind, limit) {
