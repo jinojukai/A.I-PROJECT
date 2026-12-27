@@ -138,6 +138,7 @@ export class MemoryStore {
   #keyPath;
   #key;
   #records = new Map();
+  #history = new Map();
   #forgotten = new Set();
   #loadPromise;
   #writeQueue = Promise.resolve();
@@ -436,6 +437,20 @@ export class MemoryStore {
     });
   }
 
+  /** Return chronological revisions for an active memory. Forgotten memories expose no history. */
+  async history(id, { limit = 100 } = {}) {
+    await this.#load();
+    nonEmptyString(id, "id", 100);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+      throw new TypeError("limit must be an integer between 1 and 1000");
+    }
+    return this.#withFileLock(async () => {
+      await this.#reload();
+      if (this.#forgotten.has(id)) return [];
+      return (this.#history.get(id) ?? []).slice(-limit).map(copy);
+    });
+  }
+
   async get(id) {
     await this.#load();
     return this.#withFileLock(async () => {
@@ -501,6 +516,7 @@ export class MemoryStore {
 
   async #reload() {
     this.#records.clear();
+    this.#history.clear();
     this.#forgotten.clear();
 
     let contents = await readBoundedMemoryLog(this.#filePath);
@@ -758,6 +774,9 @@ export class MemoryStore {
         throw new Error(`Invalid memory record at line ${lineNumber}: ${error.message}`);
       }
       this.#records.set(event.record.id, copy(event.record));
+      const revisions = this.#history.get(event.record.id) ?? [];
+      revisions.push(copy(event.record));
+      this.#history.set(event.record.id, revisions);
       return;
     }
     if (event.operation === "forget") {
