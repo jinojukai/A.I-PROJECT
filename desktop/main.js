@@ -5,14 +5,16 @@ import { promisify } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import permissionStateModule from "./permission-state.cjs";
 import pointerCoordinatesModule from "./pointer-coordinates.cjs";
+import voiceSynthesisModule from "./voice-synthesis.cjs";
 
 const { createPermissionState } = permissionStateModule;
 const { validateDipTarget, planPhysicalPath } = pointerCoordinatesModule;
+const { getAzureSpeechConfig, buildAzureSsml } = voiceSynthesisModule;
 const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const indexUrl = pathToFileURL(path.join(here, "index.html")).href;
 const MINI = { width: 188, height: 58 };
-const FULL = { width: 380, height: 286 };
+const FULL = { width: 380, height: 370 };
 const POINTER_MAX_STEP = 250;
 const POINTER_MIN_INTERVAL_MS = 120;
 let mainWindow;
@@ -117,6 +119,33 @@ ipcMain.handle("aura:pointer-permission", (event, enabled) => {
   return permissions.snapshot();
 });
 
+ipcMain.handle("aura:speak", async (event, text) => {
+  assertTrustedSender(event);
+  if (typeof text !== "string" || !text.trim() || text.length > 2000) {
+    throw new Error("Văn bản đọc phải có từ 1 đến 2.000 ký tự.");
+  }
+  const config = getAzureSpeechConfig(process.env);
+  if (!config) return { available: false };
+  const response = await fetch(`https://${config.region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+    method: "POST",
+    headers: {
+      "Ocp-Apim-Subscription-Key": config.key,
+      "Content-Type": "application/ssml+xml",
+      "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3"
+    },
+    body: buildAzureSsml(text.trim(), config.voice),
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) {
+    throw new Error(`Azure Speech trả về lỗi HTTP ${response.status}.`);
+  }
+  const audio = Buffer.from(await response.arrayBuffer());
+  if (!audio.length || audio.length > 8 * 1024 * 1024) {
+    throw new Error("Dữ liệu âm thanh trả về không hợp lệ.");
+  }
+  return { available: true, audioBase64: audio.toString("base64"), contentType: "audio/mpeg" };
+});
+
 async function movePointer(event, target, fromAgent = false) {
   assertTrustedSender(event);
   const assertMovementPermissions = () => {
@@ -172,8 +201,6 @@ if (!hasSingleInstanceLock) {
     mainWindow.focus();
   });
   app.whenReady().then(() => {
-    // Only the trusted AURA window can receive microphone permission, and only
-    // after the user explicitly enables Voice Talk in the widget.
     session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
       const trusted = mainWindow && !mainWindow.isDestroyed()
         && webContents.id === mainWindow.webContents.id
