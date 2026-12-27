@@ -7,7 +7,7 @@ import permissionStateModule from "./permission-state.cjs";
 import pointerCoordinatesModule from "./pointer-coordinates.cjs";
 
 const { createPermissionState } = permissionStateModule;
-const { validateDipTarget } = pointerCoordinatesModule;
+const { validateDipTarget, validatePhysicalStep } = pointerCoordinatesModule;
 const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const indexUrl = pathToFileURL(path.join(here, "index.html")).href;
@@ -121,10 +121,9 @@ async function movePointer(event, target, fromAgent = false) {
   if (now - lastPointerMoveAt < POINTER_MIN_INTERVAL_MS) {
     throw new Error("Lệnh di chuyển quá nhanh. Hãy thử lại sau.");
   }
-  const current = screen.getCursorScreenPoint();
-  if (Math.abs(x - current.x) > POINTER_MAX_STEP || Math.abs(y - current.y) > POINTER_MAX_STEP) {
-    throw new Error("Mỗi lệnh chỉ được di chuyển tối đa 250 pixel.");
-  }
+  const currentDip = screen.getCursorScreenPoint();
+  const currentPhysical = screen.dipToScreenPoint(currentDip);
+  validatePhysicalStep(physicalPoint, currentPhysical, POINTER_MAX_STEP);
 
   // Coordinates are validated integers; no user-provided text enters this PowerShell script.
   const script = [
