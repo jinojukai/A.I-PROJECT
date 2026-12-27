@@ -10,4 +10,5 @@ toggle.addEventListener("click", async () => {
   setExpanded(await window.auraDesktop.toggleSize());
 });
 document.getElementById("quit").addEventListener("click", () => window.auraDesktop.quit());
+setExpanded(false);
 window.auraDesktop.onSizeChanged(setExpanded);
