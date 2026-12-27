@@ -69,8 +69,11 @@ class AuraVoiceHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "Invalid JSON"})
             return
         text = payload.get("text") if isinstance(payload, dict) else None
-        if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT_CHARS:
-            self._send_json(400, {"error": "Text must contain 1 to 2,000 characters"})
+        prefix = f"({VOICE_DESCRIPTION})"
+        if (not isinstance(text, str) or not text.startswith(prefix)
+                or not text[len(prefix):].strip()
+                or len(text[len(prefix):]) > MAX_TEXT_CHARS):
+            self._send_json(400, {"error": "Text must use the AURA voice design and contain 1 to 2,000 characters"})
             return
 
         try:
@@ -78,7 +81,7 @@ class AuraVoiceHandler(BaseHTTPRequestHandler):
 
             with inference_lock:
                 audio = self.server.model.generate(
-                    text=f"({VOICE_DESCRIPTION}){text.strip()}",
+                    text=text,
                     cfg_value=2.0,
                     inference_timesteps=10,
                 )
