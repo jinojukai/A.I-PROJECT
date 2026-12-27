@@ -3,3 +3,7 @@ data/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+# Keep local encryption keys and transient lock/staging files out of Git.
+*.key
+*.lock
+*.tmp
