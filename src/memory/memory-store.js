@@ -210,6 +210,10 @@ export class MemoryStore {
           if (offset > MAX_BACKUP_DATA_BYTES) {
             throw new RangeError("Memory log exceeds the maximum supported backup size");
           }
+          const finalInfo = await sourceHandle.stat();
+          if (finalInfo.size !== offset) {
+            throw new Error("Memory log changed while the backup was being read; retry the operation");
+          }
           data = bounded.subarray(0, offset);
         } finally {
           await sourceHandle.close();
@@ -277,6 +281,10 @@ export class MemoryStore {
       }
       if (offset > MAX_BACKUP_FILE_BYTES) {
         throw new RangeError("AURA memory backup file exceeds the maximum supported size");
+      }
+      const finalInfo = await backupHandle.stat();
+      if (finalInfo.size !== offset) {
+        throw new Error("AURA memory backup changed while it was being read; retry the operation");
       }
       backupBytes = bounded.subarray(0, offset);
     } finally {
