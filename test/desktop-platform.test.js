@@ -41,11 +41,28 @@ test("long pointer paths are split into diagonal-safe steps", () => {
   assert.deepEqual(points.at(-1), { x: 1920, y: 1080 });
 });
 
+test("rounded physical paths never exceed the maximum step", () => {
+  const cases = [
+    [{ x: 0, y: 0 }, { x: 5536, y: 3862 }],
+    [{ x: -1920, y: 1080 }, { x: 3840, y: -2160 }],
+    [{ x: 0, y: 0 }, { x: 1_000_003, y: 700_009 }]
+  ];
+  for (const [start, target] of cases) {
+    const points = pointerModule.planPhysicalPath(start, target, 250);
+    let previous = start;
+    for (const point of points) {
+      assert.ok(Math.hypot(point.x - previous.x, point.y - previous.y) <= 250);
+      previous = point;
+    }
+    assert.deepEqual(points.at(-1), target);
+  }
+});
+
 test("Windows key ACL grants only the current account and SYSTEM", async () => {
   const calls = [];
   const run = async (command, args, options) => {
     calls.push({ command, args, options });
-    if (command === "whoami.exe") return { stdout: "DESKTOP\\User\r\n" };
+    if (command === "whoami.exe") return { stdout: "DESKTOP\\User\\r\\n" };
     return { stdout: "" };
   };
   const result = await aclModule.secureWindowsFile("C:\\AURA\\memory.key", {
@@ -63,12 +80,11 @@ test("Windows key ACL grants only the current account and SYSTEM", async () => {
 test("Windows key ACL fails closed if account identity cannot be determined", async () => {
   await assert.rejects(aclModule.secureWindowsFile("C:\\AURA\\memory.key", {
     platform: "win32",
-    run: async () => ({ stdout: "\r\n" })
+    run: async () => ({ stdout: "\\r\\n" })
   }), /determine the current Windows account/);
 });
 
 test("pointer movement limit uses Euclidean distance, including diagonal movement", () => {
-  // Each axis is individually below 250, but the diagonal distance exceeds it.
   assert.throws(() => pointerModule.validatePhysicalStep(
     { x: 200, y: 200 }, { x: 0, y: 0 }, 250
   ), /250 pixel vật lý/);
