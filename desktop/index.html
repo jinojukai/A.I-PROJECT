@@ -9,10 +9,16 @@
 </head>
 <body>
   <main class="widget">
-    <div class="orb" aria-hidden="true"><span></span></div>
+    <div class="orb" id="orb" aria-hidden="true"><span></span></div>
     <section class="copy">
       <div class="brand">AURA <span class="status">AI CHƯA KẾT NỐI</span></div>
-      <div class="hint" id="hint">Cửa sổ nổi · chưa cấp quyền chuột</div>
+      <div class="hint" id="hint">Cửa sổ nổi · voice đang tắt</div>
+      <section class="voice-panel" id="voice-panel" hidden aria-label="Voice Talk">
+        <div class="voice-status" id="voice-status" role="status" aria-live="polite">Voice Talk đã tắt</div>
+        <div class="transcript" id="transcript" aria-live="polite">Bản chép lời sẽ hiển thị ở đây.</div>
+        <button id="voice-toggle" class="action-button" type="button" aria-pressed="false">Bật Voice Talk</button>
+        <p class="privacy-note">Micro chỉ được cấp khi bạn bật. Nhận dạng giọng nói có thể cần dịch vụ mạng tùy môi trường; AURA chưa gửi nội dung tới mô hình AI.</p>
+      </section>
       <button id="pointer-permission" class="pointer-permission" type="button"
         aria-pressed="false" hidden>Cấp quyền điều khiển chuột</button>
       <button id="agent-permission" class="pointer-permission agent-permission" type="button"
