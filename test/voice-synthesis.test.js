@@ -2,6 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import voiceModule from "../desktop/voice-synthesis.cjs";
 
+test("VoxCPM2 voice design uses the AURA anime bilingual style prompt", () => {
+  const text = voiceModule.buildVoxCPMText("Xin chào! Hello!");
+  assert.match(text, /^\\(A distinctive feminine anime-inspired AI voice,/);
+  assert.match(text, /Vietnamese and English pronunciation/);
+  assert.ok(text.endsWith("Xin chào! Hello!"));
+});
+
+test("VoxCPM2 speech text is trimmed and validated", () => {
+  assert.equal(voiceModule.validateSpeechText("  Hello  "), "Hello");
+  assert.throws(() => voiceModule.buildVoxCPMText(" "), /1 to 2,000/);
+  assert.throws(() => voiceModule.buildVoxCPMText("x".repeat(2001)), /1 to 2,000/);
+  assert.throws(() => voiceModule.buildVoxCPMText(null), /1 to 2,000/);
+});
+
 test("Azure Speech config uses a multilingual feminine default voice", () => {
   assert.deepEqual(voiceModule.getAzureSpeechConfig({
     AZURE_SPEECH_KEY: "secret-key",
