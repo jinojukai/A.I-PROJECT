@@ -32,7 +32,9 @@ test/
 
 - **Local-first:** private application data stays on the local machine by default.
 - **Explicit work:** the scheduler processes submitted events; it does not poll continuously.
-- **Fail closed:** an absent or failing approval policy never grants permission.
+- **Fail closed:** an absent or failing approval policy never grants permission; approval policies are synchronous.
+- **Bounded processing:** the cognitive scheduler caps pending work (default 1,000 events).
+- **Listener isolation:** EventBus listeners receive independent structured-cloned payloads.
 - **Reviewable behavior:** memory capture requires an external trusted approval workflow.
 - **Honest security claims:** an application policy gate is not a sandbox; file permissions do not protect against malware running as the same user.
 
@@ -52,7 +54,9 @@ const saved = await memory.remember({
 console.log(await memory.get(saved.id));
 ```
 
-The storage layer encrypts records at rest using Node.js cryptography. The encryption key is stored separately from the event log. Back up the key securely and separately: an encrypted log without its matching key cannot be recovered. Tombstones hide forgotten records from the active view but do not securely erase old ciphertext from an append-only log.
+The storage layer encrypts records at rest using Node.js cryptography. The encryption key is stored separately from the event log. Back up the key securely and separately: an encrypted log without its matching key cannot be recovered. Tombstones hide forgotten records from the active view but do not securely erase old ciphertext from an append-only log. Revision history remains available through `memory.history(id)` after a tombstone; forgetting removes a record from active lookup and search, not from the historical audit trail.
+
+The append-only log currently has a 64 MiB limit. It does not yet implement segmented archival, a cryptographic hash chain, or an external anti-rollback checkpoint. AES-GCM authenticates individual encrypted events, but this is not equivalent to tamper-evident whole-log history. Keep independent encrypted backups and the matching key in separate trusted storage.
 
 Memory search is deterministic keyword matching, not semantic/vector retrieval. The intelligence layer does not extract memories from raw conversations, call a language model, resolve conflicting facts, or automatically forget records.
 
