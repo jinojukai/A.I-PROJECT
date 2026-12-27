@@ -14,7 +14,7 @@ test("pointer coordinates reject points outside the primary display", () => {
   const screen = { dipToScreenPoint: (point) => point };
   assert.throws(() => pointerModule.validateDipTarget(
     { x: 1920, y: 20 }, { left: 0, top: 0, width: 1920, height: 1080 }, screen
-  ), /ngoài màn hình/);
+  ), /ngoài vùng hiển thị/);
 });
 
 test("pointer coordinates reject invalid conversion implementations", () => {
