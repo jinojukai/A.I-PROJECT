@@ -471,7 +471,7 @@ export class MemoryStore {
       if (!source) return null;
       const current = this.#records.get(id);
       const nextRevision = Math.max(0, ...revisions.map((item) => item.revision)) + 1;
-      const now = new Date(Math.max(Date.now(), Date.parse(current?.updatedAt ?? source.updatedAt))).toISOString();
+      const now = new Date(Math.max(Date.now(), Date.parse(current?.updatedAt ?? revisions[revisions.length - 1].updatedAt))).toISOString();
       const restored = {
         ...source,
         createdAt: current?.createdAt ?? source.createdAt,
