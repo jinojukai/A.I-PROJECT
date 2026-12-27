@@ -54,7 +54,7 @@ const saved = await memory.remember({
 console.log(await memory.get(saved.id));
 ```
 
-The storage layer encrypts records at rest using Node.js cryptography. The encryption key is stored separately from the event log. Back up the key securely and separately: an encrypted log without its matching key cannot be recovered. Tombstones hide forgotten records from the active view but do not securely erase old ciphertext from an append-only log. Revision history remains available through `memory.history(id)` after a tombstone; forgetting removes a record from active lookup and search, not from the historical audit trail.
+The storage layer encrypts records at rest using Node.js cryptography. The encryption key is stored separately from the event log. On Windows, AURA resets inherited key-file ACLs and grants full access only to the current account and SYSTEM; on POSIX systems it applies mode 0600. This does not secure a parent directory that is writable by untrusted accounts. Back up the key securely and separately: an encrypted log without its matching key cannot be recovered. Tombstones hide forgotten records from the active view but do not securely erase old ciphertext from an append-only log. Revision history remains available through `memory.history(id)` after a tombstone; forgetting removes a record from active lookup and search, not from the historical audit trail.
 
 The append-only log currently has a 64 MiB limit. It does not yet implement segmented archival, a cryptographic hash chain, or an external anti-rollback checkpoint. AES-GCM authenticates individual encrypted events, but this is not equivalent to tamper-evident whole-log history. Keep independent encrypted backups and the matching key in separate trusted storage.
 
@@ -75,7 +75,7 @@ Contributions should preserve the local-first design, explicit approval boundari
 
 ## Windows desktop app
 
-The Electron desktop shell opens as a compact floating widget at the upper-left corner (16 px from each edge), stays above other windows, and is omitted from the taskbar. The minus/plus control collapses or expands the widget; the close control exits AURA. The widget is draggable by its background. This is currently a desktop shell for the local-first engine, not a conversational AI interface or model integration.
+The Electron desktop shell opens as a compact floating widget at the upper-left corner (16 px from each edge), stays above other windows, and is omitted from the taskbar. Pointer requests are validated in Electron DIP coordinates and converted to physical screen pixels before calling Win32, to account for Windows display scaling. The minus/plus control collapses or expands the widget; the close control exits AURA. The widget is draggable by its background. This is currently a desktop shell for the local-first engine, not a conversational AI interface or model integration.
 
 On Windows, create the installer with:
 
