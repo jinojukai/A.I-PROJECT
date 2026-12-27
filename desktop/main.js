@@ -22,7 +22,7 @@ function createWindow() {
     fullscreenable: false, skipTaskbar: true, alwaysOnTop: true,
     show: false, backgroundColor: "#101522",
     webPreferences: {
-      preload: path.join(here, "preload.js"),
+      preload: path.join(here, "preload.cjs"),
       contextIsolation: true, nodeIntegration: false, sandbox: true
     }
   });
