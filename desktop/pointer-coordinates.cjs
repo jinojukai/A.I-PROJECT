@@ -21,4 +21,16 @@ function validateDipTarget(target, displayBounds, screen) {
   return { x: point.x, y: point.y };
 }
 
-module.exports = { validateDipTarget };
+function validatePhysicalStep(targetPoint, currentPoint, maxStep) {
+  if (!Number.isInteger(maxStep) || maxStep < 1
+    || !Number.isInteger(targetPoint?.x) || !Number.isInteger(targetPoint?.y)
+    || !Number.isInteger(currentPoint?.x) || !Number.isInteger(currentPoint?.y)) {
+    throw new TypeError("Invalid physical pointer step");
+  }
+  if (Math.abs(targetPoint.x - currentPoint.x) > maxStep
+    || Math.abs(targetPoint.y - currentPoint.y) > maxStep) {
+    throw new RangeError(`Mỗi lệnh chỉ được di chuyển tối đa ${maxStep} pixel vật lý.`);
+  }
+}
+
+module.exports = { validateDipTarget, validatePhysicalStep };
