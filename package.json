@@ -1,14 +1,15 @@
 {
   "name": "ai-project-aura",
-  "version": "0.4.0",
+  "version": "1.0.0-beta.1",
   "private": true,
   "type": "module",
-  "description": "AURA Cognitive Engine - local-first foundation",
+  "description": "AURA local-first cognitive engine",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "test": "node --test",
-    "test:watch": "node --test --watch"
-  },
-  "engines": {
-    "node": ">=20"
+    "test:watch": "node --test --watch",
+    "check": "node --check src/core/event-bus.js && node --check src/core/cognitive-scheduler.js && node --check src/core/approval-gate.js"
   }
 }
