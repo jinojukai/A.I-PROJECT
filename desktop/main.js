@@ -18,6 +18,7 @@ const POINTER_MIN_INTERVAL_MS = 120;
 let mainWindow;
 let expanded = false;
 let lastPointerMoveAt = 0;
+let pointerMovementQueue = Promise.resolve();
 
 const permissions = createPermissionState({
   onChange(kind, granted) {
@@ -108,8 +109,11 @@ ipcMain.handle("aura:pointer-permission", (event, enabled) => {
 
 async function movePointer(event, target, fromAgent = false) {
   assertTrustedSender(event);
-  if (fromAgent && !permissions.isActive("agent")) throw new Error("AI Agent chưa được cấp quyền.");
-  if (!permissions.isActive("pointer")) throw new Error("Chưa được cấp quyền điều khiển con trỏ.");
+  const assertMovementPermissions = () => {
+    if (fromAgent && !permissions.isActive("agent")) throw new Error("Quyền AI Agent đã hết hạn hoặc bị thu hồi.");
+    if (!permissions.isActive("pointer")) throw new Error("Quyền điều khiển con trỏ đã hết hạn hoặc bị thu hồi.");
+  };
+  assertMovementPermissions();
   if (process.platform !== "win32") throw new Error("Điều khiển con trỏ hiện chỉ hỗ trợ Windows.");
   const displays = screen.getAllDisplays();
   const physicalPoint = validateDipTarget(target, displays.map((display) => display.bounds), screen);
@@ -119,10 +123,11 @@ async function movePointer(event, target, fromAgent = false) {
   const pathPoints = planPhysicalPath(currentPhysical, physicalPoint, POINTER_MAX_STEP);
 
   for (const point of pathPoints) {
-    if (fromAgent && !permissions.isActive("agent")) throw new Error("Quyền AI Agent đã hết hạn.");
-    if (!permissions.isActive("pointer")) throw new Error("Quyền điều khiển con trỏ đã hết hạn.");
+    assertMovementPermissions();
     const waitMs = POINTER_MIN_INTERVAL_MS - (Date.now() - lastPointerMoveAt);
     if (lastPointerMoveAt && waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    // Permissions may expire or be revoked while waiting for the rate limit.
+    assertMovementPermissions();
     const script = [
       "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class AuraCursor { [DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int X, int Y); }'",
       `if (-not [AuraCursor]::SetCursorPos(${point.x}, ${point.y})) { throw 'SetCursorPos failed' }`
@@ -135,8 +140,16 @@ async function movePointer(event, target, fromAgent = false) {
   return { moved: true, x, y, steps: pathPoints.length };
 }
 
-ipcMain.handle("aura:move-pointer", (event, target) => movePointer(event, target));
-ipcMain.handle("aura:agent-move-pointer", (event, target) => movePointer(event, target, true));
+function enqueuePointerMovement(event, target, fromAgent = false) {
+  const movement = pointerMovementQueue.then(() => movePointer(event, target, fromAgent));
+  // Keep the queue usable after a rejected movement while returning the
+  // original rejection to the caller.
+  pointerMovementQueue = movement.catch(() => {});
+  return movement;
+}
+
+ipcMain.handle("aura:move-pointer", (event, target) => enqueuePointerMovement(event, target));
+ipcMain.handle("aura:agent-move-pointer", (event, target) => enqueuePointerMovement(event, target, true));
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
