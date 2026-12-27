@@ -17,20 +17,6 @@ class MainActivity : Activity() {
     private lateinit var playButton: Button
     private var selectedUri: Uri? = null
 
-    private val pickAudio = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            selectedUri = uri
-            contentResolver.takePersistableUriPermission(
-                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-            releasePlayer()
-            status.text = "Đã chọn file WAV. Nhấn Phát để nghe."
-            playButton.isEnabled = true
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -40,7 +26,6 @@ class MainActivity : Activity() {
             setPadding(28, 36, 28, 36)
             setBackgroundColor(0xFF101522.toInt())
         }
-
         val title = TextView(this).apply {
             text = "AURA VOICE TEST"
             textSize = 25f
@@ -63,7 +48,13 @@ class MainActivity : Activity() {
         }
         val chooseButton = Button(this).apply {
             text = "Chọn file WAV"
-            setOnClickListener { pickAudio.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) }
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "audio/*"
+                }
+                startActivityForResult(intent, REQUEST_AUDIO)
+            }
         }
         playButton = Button(this).apply {
             text = "Phát"
@@ -96,6 +87,25 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
+    @Deprecated("Deprecated by Android; retained for compatibility with the platform document picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_AUDIO && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            selectedUri = uri
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: SecurityException) {
+                // Some document providers grant only temporary read access.
+            }
+            releasePlayer()
+            status.text = "Đã chọn file âm thanh. Nhấn Phát để nghe."
+            playButton.isEnabled = true
+        }
+    }
+
     private fun playSelected() {
         val uri = selectedUri ?: return
         try {
@@ -112,7 +122,7 @@ class MainActivity : Activity() {
                     status.text = "Phát xong."
                 }
                 setOnErrorListener { _, _, _ ->
-                    status.text = "Không phát được file này. Hãy chọn file WAV hợp lệ."
+                    status.text = "Không phát được file này. Hãy chọn file âm thanh hợp lệ."
                     playButton.text = "Phát"
                     true
                 }
@@ -132,5 +142,9 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         releasePlayer()
         super.onDestroy()
+    }
+
+    companion object {
+        private const val REQUEST_AUDIO = 1001
     }
 }
