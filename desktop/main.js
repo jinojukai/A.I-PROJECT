@@ -34,9 +34,15 @@ function resizeWidget() {
 }
 
 function assertTrustedSender(event) {
+  const senderFrame = event.senderFrame;
+  const mainFrame = event.sender.mainFrame;
   if (!mainWindow || mainWindow.isDestroyed()
     || event.sender.id !== mainWindow.webContents.id
-    || event.senderFrame !== event.sender.mainFrame) {
+    || !senderFrame || !mainFrame
+    || senderFrame.processId !== mainFrame.processId
+    || senderFrame.routingId !== mainFrame.routingId
+    || senderFrame.url !== indexUrl
+    || mainFrame.url !== indexUrl) {
     throw new Error("Nguồn yêu cầu không hợp lệ.");
   }
 }
