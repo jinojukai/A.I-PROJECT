@@ -60,6 +60,12 @@ The append-only log currently has a 64 MiB limit. It does not yet implement segm
 
 Memory search is deterministic keyword matching, not semantic/vector retrieval. The intelligence layer does not extract memories from raw conversations, call a language model, resolve conflicting facts, or automatically forget records.
 
+## Voice Talk (foundation)
+
+The Electron widget includes an opt-in microphone control and a speech-recognition interface using the Chromium Web Speech API when the packaged Electron runtime supports it. Recognition is configured for Vietnamese (`vi-VN`), displays interim/final transcripts, and stops when the user disables Voice Talk or exits AURA. Electron grants audio-only media permission to the trusted AURA window only while the user has explicitly enabled Voice Talk.
+
+**Important limitations:** Web Speech recognition availability and its network/privacy behavior depend on the Electron/Chromium build and operating environment; recognition may rely on an external service. The transcript is not sent to an AI model, no audio is recorded to disk, and no conversational model is connected yet. Text-to-speech replies and real AI turn-taking are not part of this first voice foundation. Do not treat this as an offline or private-by-default speech pipeline.
+
 ## Development
 
 ```bash
@@ -69,13 +75,13 @@ npm run check
 
 ## Project status
 
-This is a beta foundation, not a complete personal AI assistant. A graphical interface, model integration, voice, semantic retrieval, secure compaction, and a full human approval/action-execution workflow are not implemented.
+This is a beta foundation, not a complete personal AI assistant. A graphical interface and opt-in voice input are present, but model integration, voice responses, semantic retrieval, secure compaction, and a full human approval/action-execution workflow are not implemented.
 
 Contributions should preserve the local-first design, explicit approval boundaries, cross-platform behavior, and test coverage.
 
 ## Windows desktop app
 
-The Electron desktop shell opens as a compact floating widget at the upper-left corner (16 px from each edge), stays above other windows, and is omitted from the taskbar. Pointer requests are validated in Electron DIP coordinates and converted to physical screen pixels before calling Win32, to account for Windows display scaling. The minus/plus control collapses or expands the widget; the close control exits AURA. The widget is draggable by its background. This is currently a desktop shell for the local-first engine, not a conversational AI interface or model integration.
+The Electron desktop shell opens as a compact floating widget at the upper-left corner (16 px from each edge), stays above other windows, and is omitted from the taskbar. Pointer requests are validated in Electron DIP coordinates and converted to physical screen pixels before calling Win32, to account for Windows display scaling. The plus control collapses or expands the widget; the close control exits AURA. The widget is draggable by its background. This is currently a desktop shell for the local-first engine, not a conversational AI interface or model integration.
 
 On Windows, create the installer with:
 
