@@ -17,6 +17,18 @@ test("EventBus notifies listeners and supports unsubscribe", async () => {
   assert.deepEqual(received, ["hello"]);
 });
 
+test("EventBus gives each listener an independent payload snapshot", async () => {
+  const bus = new EventBus();
+  const received = [];
+  bus.on("mutable", (payload) => { payload.value = "changed"; });
+  bus.on("mutable", (payload) => received.push(payload.value));
+  const original = { value: "original" };
+
+  await bus.emit("mutable", original);
+  assert.equal(original.value, "original");
+  assert.deepEqual(received, ["original"]);
+});
+
 test("EventBus isolates listener failures", async () => {
   const bus = new EventBus();
   bus.on("task", () => { throw new Error("expected"); });
