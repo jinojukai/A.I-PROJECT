@@ -42,7 +42,7 @@ export class EventBus {
     if (typeof type !== "string" || !type.trim()) throw new TypeError("type must be a non-empty string");
     const listeners = [...(this.#topics.get(type)?.values() ?? [])];
     const results = await Promise.allSettled(
-      listeners.map((listener) => Promise.resolve().then(() => listener(payload)))
+      listeners.map((listener) => Promise.resolve().then(() => listener(structuredClone(payload))))
     );
     return Object.freeze({ type, listenerCount: listeners.length, results });
   }
