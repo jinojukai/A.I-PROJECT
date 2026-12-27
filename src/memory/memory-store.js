@@ -462,7 +462,7 @@ export class MemoryStore {
     await this.#load();
     nonEmptyString(query, "query", 500);
     this.#validateFilter(kind, limit);
-    const terms = [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? [])];
+    const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? [])];
     if (terms.length === 0) return [];
 
     return this.#withFileLock(async () => {
@@ -471,7 +471,7 @@ export class MemoryStore {
         .filter((record) => !kind || record.kind === kind)
         .map((record) => {
           const haystackTerms = new Set([record.content, record.source, ...record.tags]
-            .join(" ").toLocaleLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? []);
+            .join(" ").toLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? []);
           const score = terms.reduce((total, term) => total + (haystackTerms.has(term) ? 1 : 0), 0);
           return { record, score };
         })
