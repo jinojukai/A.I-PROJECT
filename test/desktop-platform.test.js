@@ -62,7 +62,7 @@ test("Windows key ACL grants only the current account and SYSTEM", async () => {
   const calls = [];
   const run = async (command, args, options) => {
     calls.push({ command, args, options });
-    if (command === "whoami.exe") return { stdout: "DESKTOP\\User\\r\\n" };
+    if (command === "whoami.exe") return { stdout: "DESKTOP\\User\r\n" };
     return { stdout: "" };
   };
   const result = await aclModule.secureWindowsFile("C:\\AURA\\memory.key", {
@@ -80,7 +80,7 @@ test("Windows key ACL grants only the current account and SYSTEM", async () => {
 test("Windows key ACL fails closed if account identity cannot be determined", async () => {
   await assert.rejects(aclModule.secureWindowsFile("C:\\AURA\\memory.key", {
     platform: "win32",
-    run: async () => ({ stdout: "\\r\\n" })
+    run: async () => ({ stdout: "\r\n" })
   }), /determine the current Windows account/);
 });
 
