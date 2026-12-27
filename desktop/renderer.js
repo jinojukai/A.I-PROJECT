@@ -66,5 +66,7 @@ agentPermission.addEventListener("click", async () => {
 document.getElementById("quit").addEventListener("click", () => window.auraDesktop.quit());
 setExpanded(false);
 setPointerPermission(false);
+setAgentPermission(false);
+window.auraDesktop.onAgentPermissionChanged(setAgentPermission);
 window.auraDesktop.onSizeChanged(setExpanded);
 window.auraDesktop.onPointerPermissionChanged(setPointerPermission);
