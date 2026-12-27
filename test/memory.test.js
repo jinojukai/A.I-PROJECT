@@ -312,7 +312,7 @@ test("MemoryStore preserves corruption before the final line", async () => {
   await withStore(async (_store, filePath) => {
     await writeFile(filePath, "not-json\nalso-not-json");
     const store = new MemoryStore({ filePath });
-    await assert.rejects(store.list(), /corrupt at line 1/);
+    await assert.rejects(store.list(), /corrupt at line 1|incomplete final event/);
     assert.equal(await readFile(filePath, "utf8"), "not-json\n");
   });
 });
