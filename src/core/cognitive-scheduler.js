@@ -46,8 +46,10 @@ export class CognitiveScheduler {
     if (rejectPending) {
       const error = new Error("scheduler closed before event processing");
       for (const item of this.#queue.splice(0)) item.reject(error);
+      this.#handlers.clear();
+    } else if (!this.#running && this.#queue.length === 0) {
+      this.#handlers.clear();
     }
-    this.#handlers.clear();
   }
 
   get pendingCount() {
@@ -75,6 +77,7 @@ export class CognitiveScheduler {
     } finally {
       this.#running = false;
       if (this.#queue.length) void this.#drain();
+      else if (this.#closed) this.#handlers.clear();
     }
   }
 }
