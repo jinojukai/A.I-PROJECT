@@ -1,65 +1,61 @@
 /**
- * Small asynchronous event bus for internal AURA modules.
- * Listeners run in registration order. A listener failure is isolated and
- * returned to the caller so one module cannot silently stop other listeners.
+ * Asynchronous in-process event dispatcher.
+ * Listener failures are isolated; payload ownership remains with the caller.
  */
 export class EventBus {
-  #listeners = new Map();
+  #topics = new Map();
 
-  on(eventName, listener) {
-    if (typeof eventName !== "string" || !eventName.trim()) {
-      throw new TypeError("eventName must be a non-empty string");
-    }
-    if (typeof listener !== "function") {
-      throw new TypeError("listener must be a function");
-    }
+  on(type, listener) {
+    if (typeof type !== "string" || !type.trim()) throw new TypeError("type must be a non-empty string");
+    if (typeof listener !== "function") throw new TypeError("listener must be a function");
 
-    const listeners = this.#listeners.get(eventName) ?? new Set();
-    listeners.add(listener);
-    this.#listeners.set(eventName, listeners);
+    let listeners = this.#topics.get(type);
+    if (!listeners) this.#topics.set(type, listeners = new Map());
+    const token = Symbol(type);
+    listeners.set(token, listener);
+    let active = true;
 
-    return () => this.off(eventName, listener);
-  }
-
-  once(eventName, listener) {
-    if (typeof listener !== "function") {
-      throw new TypeError("listener must be a function");
-    }
-
-    let unsubscribe = () => {};
-    let called = false;
-    unsubscribe = this.on(eventName, (event) => {
-      // Set this synchronously before invoking user code so concurrent emits
-      // cannot enter the callback more than once.
-      if (called) return undefined;
-      called = true;
-      unsubscribe();
-      return listener(event);
-    });
-    return unsubscribe;
-  }
-
-  off(eventName, listener) {
-    const listeners = this.#listeners.get(eventName);
-    if (!listeners) return false;
-    const removed = listeners.delete(listener);
-    if (listeners.size === 0) this.#listeners.delete(eventName);
-    return removed;
-  }
-
-  async emit(eventName, payload = {}) {
-    const listeners = [...(this.#listeners.get(eventName) ?? [])];
-    const results = await Promise.allSettled(
-      listeners.map((listener) => Promise.resolve().then(() => listener(payload)))
-    );
-    return {
-      eventName,
-      listenerCount: listeners.length,
-      results
+    return () => {
+      if (!active) return false;
+      active = false;
+      const current = this.#topics.get(type);
+      const removed = current?.delete(token) ?? false;
+      if (current?.size === 0) this.#topics.delete(type);
+      return removed;
     };
   }
 
-  clear() {
-    this.#listeners.clear();
+  once(type, listener) {
+    if (typeof listener !== "function") throw new TypeError("listener must be a function");
+    let dispose = () => false;
+    let fired = false;
+    dispose = this.on(type, (payload) => {
+      if (fired) return undefined;
+      fired = true;
+      dispose();
+      return listener(payload);
+    });
+    return dispose;
+  }
+
+  async emit(type, payload = undefined) {
+    if (typeof type !== "string" || !type.trim()) throw new TypeError("type must be a non-empty string");
+    const listeners = [...(this.#topics.get(type)?.values() ?? [])];
+    const results = await Promise.allSettled(
+      listeners.map((listener) => Promise.resolve().then(() => listener(payload)))
+    );
+    return Object.freeze({ type, listenerCount: listeners.length, results });
+  }
+
+  listenerCount(type) {
+    return this.#topics.get(type)?.size ?? 0;
+  }
+
+  clear(type) {
+    if (type === undefined) {
+      this.#topics.clear();
+      return;
+    }
+    this.#topics.delete(type);
   }
 }
