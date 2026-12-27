@@ -7,7 +7,7 @@ import permissionStateModule from "./permission-state.cjs";
 import pointerCoordinatesModule from "./pointer-coordinates.cjs";
 
 const { createPermissionState } = permissionStateModule;
-const { validateDipTarget, validatePhysicalStep } = pointerCoordinatesModule;
+const { validateDipTarget, planPhysicalPath } = pointerCoordinatesModule;
 const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const indexUrl = pathToFileURL(path.join(here, "index.html")).href;
@@ -111,32 +111,28 @@ async function movePointer(event, target, fromAgent = false) {
   if (fromAgent && !permissions.isActive("agent")) throw new Error("AI Agent chưa được cấp quyền.");
   if (!permissions.isActive("pointer")) throw new Error("Chưa được cấp quyền điều khiển con trỏ.");
   if (process.platform !== "win32") throw new Error("Điều khiển con trỏ hiện chỉ hỗ trợ Windows.");
-  const display = screen.getPrimaryDisplay();
-  // Electron exposes display coordinates in DIP; Win32 SetCursorPos expects physical pixels.
-  const physicalPoint = validateDipTarget(target, display.bounds, screen);
+  const displays = screen.getAllDisplays();
+  const physicalPoint = validateDipTarget(target, displays.map((display) => display.bounds), screen);
   const x = target.x;
   const y = target.y;
+  const currentPhysical = screen.dipToScreenPoint(screen.getCursorScreenPoint());
+  const pathPoints = planPhysicalPath(currentPhysical, physicalPoint, POINTER_MAX_STEP);
 
-  const now = Date.now();
-  if (now - lastPointerMoveAt < POINTER_MIN_INTERVAL_MS) {
-    throw new Error("Lệnh di chuyển quá nhanh. Hãy thử lại sau.");
+  for (const point of pathPoints) {
+    if (fromAgent && !permissions.isActive("agent")) throw new Error("Quyền AI Agent đã hết hạn.");
+    if (!permissions.isActive("pointer")) throw new Error("Quyền điều khiển con trỏ đã hết hạn.");
+    const waitMs = POINTER_MIN_INTERVAL_MS - (Date.now() - lastPointerMoveAt);
+    if (lastPointerMoveAt && waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    const script = [
+      "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class AuraCursor { [DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int X, int Y); }'",
+      `if (-not [AuraCursor]::SetCursorPos(${point.x}, ${point.y})) { throw 'SetCursorPos failed' }`
+    ].join("; ");
+    await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+      windowsHide: true, timeout: 3000, maxBuffer: 1024 * 1024
+    });
+    lastPointerMoveAt = Date.now();
   }
-  const currentDip = screen.getCursorScreenPoint();
-  const currentPhysical = screen.dipToScreenPoint(currentDip);
-  validatePhysicalStep(physicalPoint, currentPhysical, POINTER_MAX_STEP);
-
-  // Coordinates are validated integers; no user-provided text enters this PowerShell script.
-  const script = [
-    "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class AuraCursor { [DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int X, int Y); }'",
-    `[AuraCursor]::SetCursorPos(${physicalPoint.x}, ${physicalPoint.y}) | Out-Null`
-  ].join("; ");
-  lastPointerMoveAt = now;
-  await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-    windowsHide: true,
-    timeout: 3000,
-    maxBuffer: 1024 * 1024
-  });
-  return { moved: true, x, y };
+  return { moved: true, x, y, steps: pathPoints.length };
 }
 
 ipcMain.handle("aura:move-pointer", (event, target) => movePointer(event, target));
