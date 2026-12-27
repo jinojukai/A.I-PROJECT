@@ -17,7 +17,7 @@ body { background: transparent; color: #edf2ff; }
 .orb span { width: 9px; height: 9px; border-radius: 50%; background: #e7fbff; }
 .copy { min-width: 0; flex: 1; }
 .brand { font-size: 13px; font-weight: 750; letter-spacing: 1.8px; }
-.status { margin-left: 5px; color: #7be0b1; font-size: 8px; letter-spacing: .7px; }
+.status { margin-left: 5px; color: #f0c879; font-size: 8px; letter-spacing: .7px; }
 .hint { margin-top: 5px; color: #aab6cc; font-size: 10px; white-space: nowrap; }
 .controls { display: flex; gap: 5px; -webkit-app-region: no-drag; }
 button {
@@ -27,3 +27,14 @@ button {
 button:hover { background: #3a4968; }
 button.close { color: #ffb4b4; }
 button.close:hover { background: #63383f; }
+button.pointer-permission {
+  display: block; width: 100%; height: 27px; margin-top: 8px; padding: 0 10px;
+  border: 1px solid #425477; border-radius: 7px; background: #1d2a42;
+  color: #dceaff; font: 10px "Segoe UI", sans-serif; text-align: center;
+  -webkit-app-region: no-drag;
+}
+button.pointer-permission:hover { background: #2b3d5d; }
+button.pointer-permission.granted {
+  border-color: #397b67; background: #183b35; color: #9ce7ca;
+}
+[hidden] { display: none !important; }
