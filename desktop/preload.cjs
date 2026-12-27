@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("auraDesktop", {
+  getState: () => ipcRenderer.invoke("aura:get-state"),
   toggleSize: () => ipcRenderer.invoke("aura:toggle-size"),
   quit: () => ipcRenderer.invoke("aura:quit"),
   setPointerPermission: (enabled) => ipcRenderer.invoke("aura:pointer-permission", enabled),
