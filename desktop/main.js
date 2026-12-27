@@ -7,13 +7,16 @@ import { fileURLToPath } from "node:url";
 const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MINI = { width: 188, height: 58 };
-const FULL = { width: 360, height: 112 };
+const FULL = { width: 360, height: 148 };
 const POINTER_PERMISSION_MS = 60_000;
+const AGENT_PERMISSION_MS = 60_000;
 const POINTER_MAX_STEP = 250;
 const POINTER_MIN_INTERVAL_MS = 120;
 let mainWindow;
 let expanded = false;
 let pointerPermissionExpiresAt = 0;
+let agentPermissionExpiresAt = 0;
+let agentPermissionTimer;
 let pointerPermissionTimer;
 let lastPointerMoveAt = 0;
 
@@ -71,7 +74,7 @@ ipcMain.handle("aura:toggle-size", () => {
 });
 ipcMain.handle("aura:quit", () => app.quit());
 
-ipcMain.handle("aura:pointer-permission", (event, enabled) => {
+ipcMain.handle("aura:agent-permission", (event, enabled) => {\n  assertTrustedSender(event);\n  if (typeof enabled !== "boolean") throw new Error("Trạng thái quyền Agent không hợp lệ.");\n  clearTimeout(agentPermissionTimer);\n  agentPermissionTimer = undefined;\n  agentPermissionExpiresAt = enabled ? Date.now() + AGENT_PERMISSION_MS : 0;\n  if (enabled) {\n    agentPermissionTimer = setTimeout(() => {\n      agentPermissionExpiresAt = 0;\n      agentPermissionTimer = undefined;\n      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("aura:agent-permission-changed", false);\n    }, AGENT_PERMISSION_MS);\n  }\n  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("aura:agent-permission-changed", agentPermissionActive());\n  return { granted: agentPermissionActive(), expiresInMs: agentPermissionActive() ? AGENT_PERMISSION_MS : 0 };\n});\n\nipcMain.handle("aura:pointer-permission", (event, enabled) => {
   assertTrustedSender(event);
   if (typeof enabled !== "boolean") throw new Error("Trạng thái quyền không hợp lệ.");
 
