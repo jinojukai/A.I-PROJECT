@@ -15,11 +15,16 @@
       <div class="hint" id="hint">Cửa sổ nổi · voice đang tắt</div>
       <section class="voice-panel" id="voice-panel" hidden aria-label="Voice Talk">
         <div class="voice-heading">ANIME VOICE · VI + EN</div>
+        <label class="language-label" for="input-language">Ngôn ngữ nhận dạng micro</label>
+        <select id="input-language" aria-label="Ngôn ngữ nhận dạng micro">
+          <option value="vi-VN">Tiếng Việt</option>
+          <option value="en-US">English</option>
+        </select>
         <div class="voice-status" id="voice-status" role="status" aria-live="polite">Voice Talk đã tắt</div>
         <div class="transcript" id="transcript" aria-live="polite">Bản chép lời sẽ hiển thị ở đây.</div>
         <button id="voice-toggle" class="action-button" type="button" aria-pressed="false">Bật Voice Talk</button>
         <button id="voice-test" class="action-button secondary-action" type="button">Nghe thử giọng AURA</button>
-        <p class="privacy-note">Azure TTS tùy chọn cần cấu hình khóa dịch vụ trong môi trường máy tính. Nếu chưa cấu hình, AURA dùng giọng hệ thống. Nhận dạng micro có thể cần mạng.</p>
+        <p class="privacy-note">Azure TTS tùy chọn cần cấu hình khóa dịch vụ trong môi trường máy tính. Nếu chưa cấu hình, AURA dùng giọng hệ thống. Đầu vào micro chọn Việt hoặc Anh; giọng Azure đầu ra hỗ trợ cả hai trong cùng một giọng. Nhận dạng có thể cần mạng.</p>
       </section>
       <button id="pointer-permission" class="pointer-permission" type="button"
         aria-pressed="false" hidden>Cấp quyền điều khiển chuột</button>
