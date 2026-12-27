@@ -67,6 +67,14 @@ test("ApprovalGate fails closed unless trusted policy explicitly allows an actio
   assert.equal(trustedGate.evaluate({ type: "delete-files", risk: "low" }).requiresApproval, true);
 });
 
+test("ApprovalGate fails closed for asynchronous policies", () => {
+  const gate = new ApprovalGate({ policy: async () => true });
+  const result = gate.evaluate({ type: "sensitive-action" });
+  assert.equal(result.allowed, false);
+  assert.equal(result.requiresApproval, true);
+  assert.match(result.reason, /must be synchronous/);
+});
+
 test("ApprovalGate rejects invalid action values", () => {
   const gate = new ApprovalGate();
   assert.throws(() => gate.evaluate(null), /action must be an object/);
