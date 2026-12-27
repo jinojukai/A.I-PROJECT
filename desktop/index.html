@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; media-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self' https://*.tts.speech.microsoft.com;">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AURA</title>
   <link rel="stylesheet" href="./style.css">
@@ -14,11 +14,12 @@
       <div class="brand">AURA <span class="status">AI CHƯA KẾT NỐI</span></div>
       <div class="hint" id="hint">Cửa sổ nổi · voice đang tắt</div>
       <section class="voice-panel" id="voice-panel" hidden aria-label="Voice Talk">
+        <div class="voice-heading">ANIME VOICE · VI + EN</div>
         <div class="voice-status" id="voice-status" role="status" aria-live="polite">Voice Talk đã tắt</div>
         <div class="transcript" id="transcript" aria-live="polite">Bản chép lời sẽ hiển thị ở đây.</div>
         <button id="voice-toggle" class="action-button" type="button" aria-pressed="false">Bật Voice Talk</button>
-        <button id="voice-test" class="action-button secondary-action" type="button">Thử giọng đọc</button>
-        <p class="privacy-note">Micro chỉ được cấp khi bạn bật. Nhận dạng có thể cần dịch vụ mạng tùy môi trường; AURA chưa gửi nội dung tới mô hình AI.</p>
+        <button id="voice-test" class="action-button secondary-action" type="button">Nghe thử giọng AURA</button>
+        <p class="privacy-note">Azure TTS tùy chọn cần cấu hình khóa dịch vụ trong môi trường máy tính. Nếu chưa cấu hình, AURA dùng giọng hệ thống. Nhận dạng micro có thể cần mạng.</p>
       </section>
       <button id="pointer-permission" class="pointer-permission" type="button"
         aria-pressed="false" hidden>Cấp quyền điều khiển chuột</button>
