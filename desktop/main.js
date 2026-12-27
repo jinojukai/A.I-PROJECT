@@ -7,13 +7,14 @@ import { fileURLToPath } from "node:url";
 const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MINI = { width: 188, height: 58 };
-const FULL = { width: 300, height: 112 };
+const FULL = { width: 360, height: 112 };
 const POINTER_PERMISSION_MS = 60_000;
 const POINTER_MAX_STEP = 250;
 const POINTER_MIN_INTERVAL_MS = 120;
 let mainWindow;
 let expanded = false;
 let pointerPermissionExpiresAt = 0;
+let pointerPermissionTimer;
 let lastPointerMoveAt = 0;
 
 function resizeWidget() {
@@ -58,6 +59,8 @@ function createWindow() {
   mainWindow.on("closed", () => {
     mainWindow = undefined;
     pointerPermissionExpiresAt = 0;
+    clearTimeout(pointerPermissionTimer);
+    pointerPermissionTimer = undefined;
   });
 }
 
@@ -70,8 +73,17 @@ ipcMain.handle("aura:quit", () => app.quit());
 
 ipcMain.handle("aura:pointer-permission", (event, enabled) => {
   assertTrustedSender(event);
-  if (enabled === true) {
+  if (typeof enabled !== "boolean") throw new Error("Trạng thái quyền không hợp lệ.");
+
+  clearTimeout(pointerPermissionTimer);
+  pointerPermissionTimer = undefined;
+  if (enabled) {
     pointerPermissionExpiresAt = Date.now() + POINTER_PERMISSION_MS;
+    pointerPermissionTimer = setTimeout(() => {
+      pointerPermissionExpiresAt = 0;
+      pointerPermissionTimer = undefined;
+      sendPointerPermissionState();
+    }, POINTER_PERMISSION_MS);
   } else {
     pointerPermissionExpiresAt = 0;
   }
