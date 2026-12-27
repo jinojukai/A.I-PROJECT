@@ -568,12 +568,12 @@ export class MemoryStore {
       }
       const handle = await open(this.#filePath, "r+");
       try {
-        await handle.write("\\n", contents.length);
+        await handle.write("\n", contents.length);
         await handle.sync();
       } finally {
         await handle.close();
       }
-      contents = Buffer.concat([contents, Buffer.from("\\n")]);
+      contents = Buffer.concat([contents, Buffer.from("\n")]);
     }
 
     const lines = contents.toString("utf8").split("\n");
