@@ -4,8 +4,11 @@ function validateDipTarget(target, displayBounds, screen) {
   if (!Number.isInteger(x) || !Number.isInteger(y)) {
     throw new TypeError("Tọa độ phải là số nguyên.");
   }
-  const { left, top, width, height } = displayBounds;
-  if (x < left || y < top || x >= left + width || y >= top + height) {
+  const left = displayBounds.x ?? displayBounds.left;
+  const top = displayBounds.y ?? displayBounds.top;
+  const { width, height } = displayBounds;
+  if (!Number.isFinite(left) || !Number.isFinite(top)
+    || x < left || y < top || x >= left + width || y >= top + height) {
     throw new RangeError("Tọa độ nằm ngoài màn hình chính.");
   }
   if (!screen || typeof screen.dipToScreenPoint !== "function") {
