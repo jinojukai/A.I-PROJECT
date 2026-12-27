@@ -14,3 +14,7 @@ Run the **AURA Android Voice Test APK** workflow on branch `rewrite/aura-v2-foun
 4. Open AURA Voice Test, tap **Chọn file WAV**, select the sample, then tap **Phát**.
 
 The APK is a playback utility. It does not package or run the 2B VoxCPM2 model on the phone, and it does not clone any real person's voice.
+
+## Supported devices
+
+Android 8.0 (API 26) or newer. The APK is a debug-signed test build intended for direct installation, not a Play Store release.
