@@ -645,6 +645,7 @@ export class MemoryStore {
     await mkdir(dirname(this.#keyPath), { recursive: true });
 
     try {
+      await stat(this.#keyPath);
       await secureWindowsFile(this.#keyPath);
       const existing = await readMemoryKey(this.#keyPath);
       this.#key = existing;
