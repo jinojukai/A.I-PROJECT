@@ -455,6 +455,35 @@ export class MemoryStore {
     });
   }
 
+  /**
+   * Restore a historical revision as the active memory. The old revision is
+   * never edited or removed; restoration appends a new revision to the audit log.
+   */
+  async restoreRevision(id, revision) {
+    await this.#load();
+    nonEmptyString(id, "id", 100);
+    if (!Number.isInteger(revision) || revision < 1) {
+      throw new TypeError("revision must be a positive integer");
+    }
+    return this.#serialize(async () => {
+      const revisions = this.#history.get(id) ?? [];
+      const source = revisions.find((item) => item.revision === revision);
+      if (!source) return null;
+      const current = this.#records.get(id);
+      const nextRevision = Math.max(0, ...revisions.map((item) => item.revision)) + 1;
+      const now = new Date(Math.max(Date.now(), Date.parse(current?.updatedAt ?? source.updatedAt))).toISOString();
+      const restored = {
+        ...source,
+        createdAt: current?.createdAt ?? source.createdAt,
+        updatedAt: now,
+        revision: nextRevision
+      };
+      validateRecord(restored);
+      await this.#append({ operation: "put", record: restored });
+      return copy(restored);
+    });
+  }
+
   async forget(id) {
     await this.#load();
     nonEmptyString(id, "id", 100);
