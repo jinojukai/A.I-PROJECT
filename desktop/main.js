@@ -1,0 +1,45 @@
+import { app, BrowserWindow, ipcMain } from "electron";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const MINI = { width: 188, height: 58 };
+const FULL = { width: 300, height: 112 };
+let mainWindow;
+let expanded = true;
+
+function resizeWidget() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const { width, height } = expanded ? FULL : MINI;
+  mainWindow.setBounds({ x: 16, y: 16, width, height }, true);
+  mainWindow.webContents.send("aura:size-changed", expanded);
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    ...FULL, x: 16, y: 16, title: "AURA", frame: false,
+    resizable: false, maximizable: false, minimizable: false,
+    fullscreenable: false, skipTaskbar: true, alwaysOnTop: true,
+    show: false, backgroundColor: "#101522",
+    webPreferences: {
+      preload: path.join(here, "preload.js"),
+      contextIsolation: true, nodeIntegration: false, sandbox: true
+    }
+  });
+  mainWindow.setAlwaysOnTop(true, "floating");
+  mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  mainWindow.loadFile(path.join(here, "index.html"));
+  mainWindow.once("ready-to-show", () => mainWindow?.show());
+  mainWindow.on("closed", () => { mainWindow = undefined; });
+}
+ipcMain.handle("aura:toggle-size", () => {
+  expanded = !expanded; resizeWidget(); return expanded;
+});
+ipcMain.handle("aura:quit", () => app.quit());
+app.whenReady().then(createWindow);
+app.on("activate", () => {
+  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+});
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
