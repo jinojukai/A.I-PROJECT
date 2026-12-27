@@ -76,6 +76,23 @@ test("MemoryStore revises records with a revision counter", async () => {
   });
 });
 
+test("MemoryStore exposes chronological revision history and hides it after forget", async () => {
+  await withStore(async (store, filePath) => {
+    const first = await store.remember({ kind: "fact", content: "version one", source: "test" });
+    await store.revise(first.id, { content: "version two" });
+    await store.revise(first.id, { content: "version three" });
+    const history = await store.history(first.id);
+    assert.deepEqual(history.map((item) => item.revision), [1, 2, 3]);
+    assert.deepEqual(history.map((item) => item.content),
+      ["version one", "version two", "version three"]);
+    assert.deepEqual(await store.history(first.id, { limit: 2 }),
+      history.slice(-2));
+    assert.deepEqual(await new MemoryStore({ filePath }).history(first.id), history);
+    assert.equal(await store.forget(first.id), true);
+    assert.deepEqual(await store.history(first.id), []);
+  });
+});
+
 test("MemoryStore forgets records and replays the tombstone", async () => {
   await withStore(async (store, filePath) => {
     const saved = await store.remember({ kind: "episode", content: "meeting notes", source: "user" });
