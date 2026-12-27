@@ -135,6 +135,28 @@ test("CognitiveScheduler snapshots event type when queued", async () => {
   assert.deepEqual(await second, { handled: true, output: "original-handler" });
 });
 
+test("CognitiveScheduler enforces a bounded pending queue", async () => {
+  const scheduler = new CognitiveScheduler({ maxPending: 1 });
+  let release;
+  let started;
+  const startedPromise = new Promise((resolve) => { started = resolve; });
+  const blocker = new Promise((resolve) => { release = resolve; });
+  scheduler.register("block", async () => { started(); await blocker; });
+  scheduler.register("queued", () => "queued");
+
+  const first = scheduler.process({ type: "block" });
+  await startedPromise;
+  await assert.rejects(scheduler.process({ type: "queued" }), /queue is full/);
+  release();
+  await first;
+  assert.equal(scheduler.pendingCount, 0);
+});
+
+test("CognitiveScheduler validates queue capacity", () => {
+  assert.throws(() => new CognitiveScheduler({ maxPending: 0 }), /maxPending/);
+  assert.throws(() => new CognitiveScheduler({ maxPending: 1.5 }), /maxPending/);
+});
+
 test("CognitiveScheduler rejects invalid event types", async () => {
   const scheduler = new CognitiveScheduler();
   await assert.rejects(scheduler.process({ type: "   " }), /event.type must be a non-empty string/);
