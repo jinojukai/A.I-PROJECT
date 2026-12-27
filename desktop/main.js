@@ -38,6 +38,10 @@ function pointerPermissionActive() {
   return Date.now() < pointerPermissionExpiresAt;
 }
 
+function agentPermissionActive() {
+  return Date.now() < agentPermissionExpiresAt;
+}
+
 function sendPointerPermissionState() {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send("aura:pointer-permission-changed", pointerPermissionActive());
@@ -62,6 +66,9 @@ function createWindow() {
   mainWindow.on("closed", () => {
     mainWindow = undefined;
     pointerPermissionExpiresAt = 0;
+    agentPermissionExpiresAt = 0;
+    clearTimeout(agentPermissionTimer);
+    agentPermissionTimer = undefined;
     clearTimeout(pointerPermissionTimer);
     pointerPermissionTimer = undefined;
   });
@@ -74,7 +81,41 @@ ipcMain.handle("aura:toggle-size", () => {
 });
 ipcMain.handle("aura:quit", () => app.quit());
 
-ipcMain.handle("aura:agent-permission", (event, enabled) => {\n  assertTrustedSender(event);\n  if (typeof enabled !== "boolean") throw new Error("Trạng thái quyền Agent không hợp lệ.");\n  clearTimeout(agentPermissionTimer);\n  agentPermissionTimer = undefined;\n  agentPermissionExpiresAt = enabled ? Date.now() + AGENT_PERMISSION_MS : 0;\n  if (enabled) {\n    agentPermissionTimer = setTimeout(() => {\n      agentPermissionExpiresAt = 0;\n      agentPermissionTimer = undefined;\n      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("aura:agent-permission-changed", false);\n    }, AGENT_PERMISSION_MS);\n  }\n  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("aura:agent-permission-changed", agentPermissionActive());\n  return { granted: agentPermissionActive(), expiresInMs: agentPermissionActive() ? AGENT_PERMISSION_MS : 0 };\n});\n\nipcMain.handle("aura:pointer-permission", (event, enabled) => {
+ipcMain.handle("aura:agent-permission", (event, enabled) => {
+  assertTrustedSender(event);
+  if (typeof enabled !== "boolean") throw new Error("Trạng thái quyền Agent không hợp lệ.");
+  clearTimeout(agentPermissionTimer);
+  agentPermissionTimer = undefined;
+  agentPermissionExpiresAt = enabled ? Date.now() + AGENT_PERMISSION_MS : 0;
+  if (enabled) {
+    agentPermissionTimer = setTimeout(() => {
+      agentPermissionExpiresAt = 0;
+      agentPermissionTimer = undefined;
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("aura:agent-permission-changed", false);
+    }, AGENT_PERMISSION_MS);
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("aura:agent-permission-changed", agentPermissionActive());
+  return { granted: agentPermissionActive(), expiresInMs: agentPermissionActive() ? AGENT_PERMISSION_MS : 0 };
+});
+
+ipcMain.handle("aura:agent-permission", (event, enabled) => {
+  assertTrustedSender(event);
+  if (typeof enabled !== "boolean") throw new Error("Trạng thái quyền Agent không hợp lệ.");
+  clearTimeout(agentPermissionTimer);
+  agentPermissionTimer = undefined;
+  agentPermissionExpiresAt = enabled ? Date.now() + AGENT_PERMISSION_MS : 0;
+  if (enabled) {
+    agentPermissionTimer = setTimeout(() => {
+      agentPermissionExpiresAt = 0;
+      agentPermissionTimer = undefined;
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("aura:agent-permission-changed", false);
+    }, AGENT_PERMISSION_MS);
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("aura:agent-permission-changed", agentPermissionActive());
+  return { granted: agentPermissionActive(), expiresInMs: agentPermissionActive() ? AGENT_PERMISSION_MS : 0 };
+});
+
+ipcMain.handle("aura:pointer-permission", (event, enabled) => {
   assertTrustedSender(event);
   if (typeof enabled !== "boolean") throw new Error("Trạng thái quyền không hợp lệ.");
 
@@ -94,8 +135,9 @@ ipcMain.handle("aura:agent-permission", (event, enabled) => {\n  assertTrustedSe
   return { granted: pointerPermissionActive(), expiresInMs: pointerPermissionActive() ? POINTER_PERMISSION_MS : 0 };
 });
 
-ipcMain.handle("aura:move-pointer", async (event, target) => {
+async function movePointer(event, target, fromAgent = false) {
   assertTrustedSender(event);
+  if (fromAgent && !agentPermissionActive()) throw new Error("AI Agent chưa được cấp quyền.");
   if (!pointerPermissionActive()) throw new Error("Chưa được cấp quyền điều khiển con trỏ.");
   if (process.platform !== "win32") throw new Error("Điều khiển con trỏ hiện chỉ hỗ trợ Windows.");
   const x = target?.x;
@@ -129,6 +171,12 @@ ipcMain.handle("aura:move-pointer", async (event, target) => {
     maxBuffer: 1024 * 1024
   });
   return { moved: true, x, y };
+}
+
+ipcMain.handle("aura:move-pointer", (event, target) => movePointer(event, target));
+ipcMain.handle("aura:agent-move-pointer", (event, target) => {
+  if (!pointerPermissionActive()) throw new Error("Chưa cấp quyền điều khiển chuột.");
+  return movePointer(event, target, true);
 });
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
