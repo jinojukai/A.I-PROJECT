@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self';">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AURA</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main class="widget">
+    <div class="orb" aria-hidden="true"><span></span></div>
+    <section class="copy">
+      <div class="brand">AURA <span class="status">ĐANG CHẠY</span></div>
+      <div class="hint" id="hint">Trợ lý cục bộ · cửa sổ nổi</div>
+    </section>
+    <nav class="controls" aria-label="Điều khiển cửa sổ">
+      <button id="toggle" title="Thu gọn cửa sổ" aria-label="Thu gọn cửa sổ">−</button>
+      <button id="quit" class="close" title="Thoát AURA" aria-label="Thoát AURA">×</button>
+    </nav>
+  </main>
+  <script src="./renderer.js"></script>
+</body>
+</html>
