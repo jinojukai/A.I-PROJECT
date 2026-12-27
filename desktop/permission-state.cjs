@@ -1,6 +1,6 @@
 const DURATIONS = Object.freeze({ pointer: 60_000, agent: 60_000 });
 
-export function createPermissionState({
+function createPermissionState({
   onChange = () => {},
   now = Date.now,
   schedule = setTimeout,
@@ -12,11 +12,11 @@ export function createPermissionState({
   };
 
   function active(kind) {
-    return now() < permissions[kind].expiresAt;
+    return Object.hasOwn(permissions, kind) && now() < permissions[kind].expiresAt;
   }
 
   function set(kind, enabled, duration = DURATIONS[kind]) {
-    if (!(kind in permissions) || typeof enabled !== "boolean") {
+    if (!Object.hasOwn(permissions, kind) || typeof enabled !== "boolean") {
       throw new TypeError("Invalid permission update");
     }
     const permission = permissions[kind];
@@ -54,3 +54,5 @@ export function createPermissionState({
 
   return { isActive: active, set, snapshot, clear };
 }
+
+module.exports = { createPermissionState };
