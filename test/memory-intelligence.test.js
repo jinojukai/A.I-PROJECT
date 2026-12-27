@@ -17,6 +17,10 @@ function createStore(records = []) {
       const item = items.get(id);
       return item ? structuredClone(item) : null;
     },
+    async rememberIfActive(id, input) {
+      if (!items.has(id)) return null;
+      return this.remember(input);
+    },
     async search(query, { kind, limit = 20 } = {}) {
       const terms = query.toLocaleLowerCase().split(/\s+/u);
       return [...items.values()].filter((item) => (!kind || item.kind === kind)
@@ -105,6 +109,20 @@ test("feedback for a missing memory returns not_found", async () => {
     memoryId: "missing", signal: "helpful"
   });
   assert.deepEqual(result, { status: "not_found" });
+});
+
+test("feedback uses the store's atomic active-memory operation", async () => {
+  const store = createStore([{ ...candidate, id: "target",
+    createdAt: "2026-12-25T00:00:00.000Z", updatedAt: "2026-12-25T00:00:00.000Z",
+    revision: 1 }]);
+  let atomicCalls = 0;
+  const original = store.rememberIfActive.bind(store);
+  store.rememberIfActive = async (...args) => { atomicCalls += 1; return original(...args); };
+  const result = await new MemoryIntelligence({ store }).recordFeedback({
+    memoryId: "target", signal: "helpful"
+  });
+  assert.equal(result.status, "recorded");
+  assert.equal(atomicCalls, 1);
 });
 
 test("constructor and public methods validate input", async () => {
