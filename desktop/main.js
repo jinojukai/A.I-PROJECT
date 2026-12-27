@@ -11,7 +11,9 @@ let expanded = false;
 function resizeWidget() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const { width, height } = expanded ? FULL : MINI;
-  mainWindow.setBounds({ x: 16, y: 16, width, height }, true);
+  const { x, y } = mainWindow.getBounds();
+  // Keep the user's chosen location when switching between compact and full size.
+  mainWindow.setBounds({ x, y, width, height }, true);
   mainWindow.webContents.send("aura:size-changed", expanded);
 }
 
