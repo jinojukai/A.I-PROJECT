@@ -2,12 +2,13 @@ import { app, BrowserWindow, ipcMain, screen } from "electron";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import permissionStateModule from "./permission-state.cjs";
 
 const { createPermissionState } = permissionStateModule;
 const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
+const indexUrl = pathToFileURL(path.join(here, "index.html")).href;
 const MINI = { width: 188, height: 58 };
 const FULL = { width: 360, height: 148 };
 const POINTER_MAX_STEP = 250;
@@ -55,9 +56,7 @@ function createWindow() {
   mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   mainWindow.webContents.on("will-navigate", (event, navigationUrl) => {
-    if (navigationUrl !== `file://${path.join(here, "index.html").replace(/\\\\/g, "/")}`) {
-      event.preventDefault();
-    }
+    if (navigationUrl !== indexUrl) event.preventDefault();
   });
   mainWindow.loadFile(path.join(here, "index.html"));
   mainWindow.once("ready-to-show", () => mainWindow?.show());
