@@ -68,6 +68,7 @@ function createWindow() {
   mainWindow.once("ready-to-show", () => mainWindow?.show());
   mainWindow.on("closed", () => {
     mainWindow = undefined;
+    expanded = false;
     permissions.clear();
   });
 }
