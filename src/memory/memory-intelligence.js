@@ -18,8 +18,8 @@ export class MemoryIntelligence {
   #clock;
 
   constructor({ store, minConfidence = 0.7, now = () => new Date() } = {}) {
-    if (!store || !["remember", "get", "search", "rememberIfActive"].every((name) => typeof store[name] === "function")) {
-      throw new TypeError("store must provide remember(), get(), search(), and rememberIfActive()");
+    if (!store || !["remember", "get", "search"].every((name) => typeof store[name] === "function")) {
+      throw new TypeError("store must provide remember(), get(), and search()");
     }
     if (typeof minConfidence !== "number" || !Number.isFinite(minConfidence)
       || minConfidence < 0 || minConfidence > 1) throw new TypeError("minConfidence must be between 0 and 1");
@@ -100,6 +100,9 @@ export class MemoryIntelligence {
     }
     if (!SIGNALS.has(signal)) throw new TypeError("signal must be helpful, unhelpful, or outdated");
     if (typeof note !== "string" || note.length > 1000) throw new TypeError("note must be at most 1000 characters");
+    if (typeof this.#store.rememberIfActive !== "function") {
+      throw new TypeError("store must provide rememberIfActive() for atomic feedback recording");
+    }
     const feedback = await this.#store.rememberIfActive(memoryId, {
       kind: "feedback",
       content: `Memory ${memoryId} marked ${signal}${note.trim() ? `: ${note.trim()}` : ""}`,
