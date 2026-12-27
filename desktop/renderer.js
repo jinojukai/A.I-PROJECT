@@ -12,25 +12,32 @@ function setExpanded(expanded) {
 
 function setPointerPermission(granted) {
   pointerPermission.dataset.granted = String(granted);
-  pointerPermission.textContent = granted ? "Thu hồi quyền chuột" : "Cho phép AI di chuyển chuột";
+  pointerPermission.textContent = granted ? "Thu hồi quyền điều khiển chuột" : "Cấp quyền điều khiển chuột";
   pointerPermission.setAttribute("aria-pressed", String(granted));
   pointerPermission.classList.toggle("granted", granted);
   hint.textContent = granted
-    ? "Đã cấp quyền · tự hết hạn sau 60 giây"
-    : "Chưa cấp quyền điều khiển chuột";
+    ? "Đã cấp quyền 60 giây · AI agent chưa kết nối"
+    : "Chưa cấp quyền chuột · AI agent chưa kết nối";
 }
 
 toggle.addEventListener("click", async () => {
-  setExpanded(await window.auraDesktop.toggleSize());
+  try {
+    setExpanded(await window.auraDesktop.toggleSize());
+  } catch (error) {
+    hint.textContent = error.message || "Không thể đổi kích thước cửa sổ.";
+  }
 });
 
 pointerPermission.addEventListener("click", async () => {
   const currentlyGranted = pointerPermission.dataset.granted === "true";
+  pointerPermission.disabled = true;
   try {
     const result = await window.auraDesktop.setPointerPermission(!currentlyGranted);
     setPointerPermission(result.granted);
   } catch (error) {
     hint.textContent = error.message || "Không thể thay đổi quyền chuột.";
+  } finally {
+    pointerPermission.disabled = false;
   }
 });
 
