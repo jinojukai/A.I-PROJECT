@@ -14,7 +14,7 @@
       <div class="brand">AURA <span class="status">AI CHƯA KẾT NỐI</span></div>
       <div class="hint" id="hint">Cửa sổ nổi · voice đang tắt</div>
       <section class="voice-panel" id="voice-panel" hidden aria-label="Voice Talk">
-        <div class="voice-heading">ANIME VOICE · VI + EN</div>
+        <div class="voice-heading">AURA ANIME VOICE V1 · VI + EN</div>
         <label class="language-label" for="input-language">Ngôn ngữ nhận dạng micro</label>
         <select id="input-language" aria-label="Ngôn ngữ nhận dạng micro">
           <option value="vi-VN">Tiếng Việt</option>
@@ -24,7 +24,7 @@
         <div class="transcript" id="transcript" aria-live="polite">Bản chép lời sẽ hiển thị ở đây.</div>
         <button id="voice-toggle" class="action-button" type="button" aria-pressed="false">Bật Voice Talk</button>
         <button id="voice-test" class="action-button secondary-action" type="button">Nghe thử giọng AURA</button>
-        <p class="privacy-note">Azure TTS tùy chọn cần cấu hình khóa dịch vụ trong môi trường máy tính. Nếu chưa cấu hình, AURA dùng giọng hệ thống. Đầu vào micro chọn Việt hoặc Anh; giọng Azure đầu ra hỗ trợ cả hai trong cùng một giọng. Nhận dạng có thể cần mạng.</p>
+        <p class="privacy-note">Ưu tiên VoxCPM2 chạy cục bộ tại 127.0.0.1:8765; nếu chưa chạy, AURA thử Azure đã cấu hình rồi mới dùng giọng hệ thống. VoxCPM2 cần cài Python, PyTorch phù hợp và tải mô hình riêng. Micro vẫn chọn Việt hoặc Anh thủ công.</p>
       </section>
       <button id="pointer-permission" class="pointer-permission" type="button"
         aria-pressed="false" hidden>Cấp quyền điều khiển chuột</button>
