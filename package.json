@@ -11,7 +11,7 @@
   "scripts": {
     "test": "node --test",
     "test:watch": "node --test --watch",
-    "check": "node --check src/core/event-bus.js && node --check src/core/cognitive-scheduler.js && node --check src/core/approval-gate.js && node --check src/memory/aura-memory.js && node --check src/memory/memory-intelligence.js && node --check src/memory/memory-store.js && node --check scripts/restore-memory.js && node --check desktop/main.js && node --check desktop/preload.cjs && node --check desktop/renderer.js",
+    "check": "node --check src/core/event-bus.js && node --check src/core/cognitive-scheduler.js && node --check src/core/approval-gate.js && node --check src/memory/aura-memory.js && node --check src/memory/memory-intelligence.js && node --check src/memory/memory-store.js && node --check scripts/restore-memory.js && node --check desktop/main.js && node --check desktop/preload.cjs && node --check desktop/permission-state.cjs && node --check desktop/renderer.js",
     "start": "electron .",
     "dist:win": "electron-builder --win nsis --x64 --publish never"
   },
