@@ -495,7 +495,7 @@ export class MemoryStore {
     this.#records.clear();
     this.#forgotten.clear();
 
-    const contents = await readBoundedMemoryLog(this.#filePath);
+    let contents = await readBoundedMemoryLog(this.#filePath);
     if (contents === null) return;
 
     // A crash can leave only the final JSONL line incomplete. Repair that
