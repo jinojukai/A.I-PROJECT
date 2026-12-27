@@ -779,7 +779,12 @@ export class MemoryStore {
     }
     const handle = await open(this.#filePath, "a", 0o600);
     try {
-      await handle.writeFile(`${JSON.stringify(this.#encryptEvent(event))}\n`, "utf8");
+      const current = await handle.stat();
+      const encoded = Buffer.from(`${JSON.stringify(this.#encryptEvent(event))}\\n`, "utf8");
+      if (current.size + encoded.length > MAX_MEMORY_LOG_BYTES) {
+        throw new RangeError("Memory log would exceed the maximum supported size");
+      }
+      await handle.writeFile(encoded);
       await handle.sync();
     } finally {
       await handle.close();
