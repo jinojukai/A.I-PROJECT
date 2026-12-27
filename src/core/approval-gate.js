@@ -16,8 +16,16 @@ export class ApprovalGate {
     let allowed = false;
     let reason = "Human approval is required before this action";
     try {
-      allowed = this.#policy(structuredClone(action)) === true;
-      if (allowed) reason = "Allowed by trusted application policy";
+      const decision = this.#policy(structuredClone(action));
+      if (decision && typeof decision.then === "function") {
+        // Consume a possible rejection: asynchronous policies are not supported
+        // by this synchronous gate and must never accidentally authorize work.
+        Promise.resolve(decision).catch(() => {});
+        reason = "Approval policy must be synchronous; human approval is required";
+      } else {
+        allowed = decision === true;
+        if (allowed) reason = "Allowed by trusted application policy";
+      }
     } catch {
       reason = "Approval policy evaluation failed; human approval is required";
     }
