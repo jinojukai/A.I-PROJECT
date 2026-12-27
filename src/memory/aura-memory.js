@@ -1,23 +1,12 @@
 import { MemoryStore } from "./memory-store.js";
 
-/**
- * AURA-facing memory entry point.
- *
- * Encryption stays an internal storage concern: callers use the ordinary
- * memory API and do not configure algorithms, keys, nonces, or ciphertext.
- * The store still encrypts automatically when writing and decrypts on read.
- *
- * Keep the low-level MemoryStore constructor for trusted infrastructure and
- * tests that need an explicitly managed key-file location.
- */
+/** Public application API. Storage and encryption details stay internal. */
 export function createAuraMemoryStore(options = {}) {
   if (!options || typeof options !== "object" || Array.isArray(options)) {
     throw new TypeError("options must be an object");
   }
-  const unsupported = Object.keys(options).filter((key) => key !== "filePath");
-  if (unsupported.length > 0) {
-    throw new TypeError("Unsupported AURA memory option: " + unsupported.join(", "));
-  }
-  const { filePath = "data/memory/aura-memory.jsonl" } = options;
-  return new MemoryStore({ filePath });
+  const allowed = new Set(["filePath"]);
+  const unknown = Object.keys(options).filter((key) => !allowed.has(key));
+  if (unknown.length) throw new TypeError(`Unsupported AURA memory option: ${unknown.join(", ")}`);
+  return new MemoryStore({ filePath: options.filePath ?? "data/memory/aura-memory.jsonl" });
 }
