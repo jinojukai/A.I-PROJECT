@@ -6,7 +6,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const MINI = { width: 188, height: 58 };
 const FULL = { width: 300, height: 112 };
 let mainWindow;
-let expanded = true;
+let expanded = false;
 
 function resizeWidget() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -17,7 +17,7 @@ function resizeWidget() {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    ...FULL, x: 16, y: 16, title: "AURA", frame: false,
+    ...MINI, x: 16, y: 16, title: "AURA", frame: false,
     resizable: false, maximizable: false, minimizable: false,
     fullscreenable: false, skipTaskbar: true, alwaysOnTop: true,
     show: false, backgroundColor: "#101522",
