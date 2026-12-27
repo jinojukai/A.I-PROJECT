@@ -521,6 +521,9 @@ export class MemoryStore {
       const handle = await open(this.#filePath, "r+");
       try {
         if (completeTail) {
+          if (contents.length >= MAX_MEMORY_LOG_BYTES) {
+            throw new RangeError("Memory log would exceed the maximum supported size during recovery");
+          }
           await handle.write("\n", contents.length);
         } else {
           await handle.truncate(lastNewline + 1);
