@@ -72,3 +72,17 @@ npm run check
 This is a beta foundation, not a complete personal AI assistant. A graphical interface, model integration, voice, semantic retrieval, secure compaction, and a full human approval/action-execution workflow are not implemented.
 
 Contributions should preserve the local-first design, explicit approval boundaries, cross-platform behavior, and test coverage.
+
+## Windows helpers
+
+- `scripts/AURA-Minimize.bat` minimizes the visible window of a running process named `AURA`; it does not stop the process or pause memory writes. This helper targets a desktop window only. The current repository does not yet include a desktop UI, so it will report that no AURA window exists until a desktop host is added.
+- `scripts/Restore-AURA-Memory.bat <memory-id> <revision-number>` restores a historical memory revision as a new active revision. The original revisions and forget tombstone remain in the append-only history. Run it from a Windows terminal with Node.js 22+ installed.
+- The memory file defaults to `data/memory/aura-memory.jsonl`. Set `AURA_MEMORY_FILE` to select another store path. Keep the matching encryption key file with the store; a log without its key cannot be decrypted.
+
+Example:
+
+```bat
+scripts\\Restore-AURA-Memory.bat 00000000-0000-0000-0000-000000000000 1
+```
+
+The minimize helper is not a system tray implementation and does not create a GUI by itself.
