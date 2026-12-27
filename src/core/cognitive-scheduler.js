@@ -7,6 +7,14 @@ export class CognitiveScheduler {
   #queue = [];
   #running = false;
   #closed = false;
+  #maxPending;
+
+  constructor({ maxPending = 1000 } = {}) {
+    if (!Number.isInteger(maxPending) || maxPending < 1 || maxPending > 100_000) {
+      throw new TypeError("maxPending must be an integer between 1 and 100000");
+    }
+    this.#maxPending = maxPending;
+  }
 
   register(type, handler) {
     if (typeof type !== "string" || !type.trim()) throw new TypeError("type must be a non-empty string");
@@ -33,6 +41,10 @@ export class CognitiveScheduler {
       snapshot = structuredClone(event);
     } catch {
       return Promise.reject(new TypeError("event must contain structured-cloneable data"));
+    }
+
+    if (this.pendingCount >= this.#maxPending) {
+      return Promise.reject(new Error("scheduler queue is full"));
     }
 
     return new Promise((resolve, reject) => {
