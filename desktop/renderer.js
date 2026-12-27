@@ -6,6 +6,7 @@ const voicePanel = document.getElementById("voice-panel");
 const voiceToggle = document.getElementById("voice-toggle");
 const voiceTest = document.getElementById("voice-test");
 const voiceStatus = document.getElementById("voice-status");
+const inputLanguage = document.getElementById("input-language");
 const transcript = document.getElementById("transcript");
 const orb = document.getElementById("orb");
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -118,13 +119,13 @@ async function disableVoice(message = "Voice Talk đã tắt") {
 function configureRecognition() {
   if (!SpeechRecognition) return false;
   recognition = new SpeechRecognition();
-  recognition.lang = "vi-VN";
+  recognition.lang = inputLanguage.value;
   recognition.continuous = true;
   recognition.interimResults = true;
   recognition.maxAlternatives = 1;
   recognition.onstart = () => {
     recognitionActive = true;
-    setVoiceStatus("Đang nghe… hãy nói tiếng Việt hoặc tiếng Anh.", true);
+    setVoiceStatus(`Đang nghe · ${inputLanguage.value === "vi-VN" ? "tiếng Việt" : "English"}.`, true);
   };
   recognition.onresult = (event) => {
     let finalText = "";
@@ -169,6 +170,14 @@ function configureRecognition() {
   };
   return true;
 }
+
+inputLanguage.addEventListener("change", () => {
+  if (!recognition || !voiceEnabled) return;
+  recognition.lang = inputLanguage.value;
+  recognitionActive = false;
+  stopRecognition();
+  setVoiceStatus("Đang chuyển ngôn ngữ nhận dạng…", false);
+});
 
 voiceTest.addEventListener("click", async () => {
   if (voiceEnabled) await disableVoice("Micro đã tắt để thử giọng đọc.");
