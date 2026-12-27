@@ -301,7 +301,7 @@ test("MemoryStore preserves an incomplete final JSONL fragment for manual recove
         updatedAt: "2026-12-20T00:00:00.000Z", revision: 1
       }
     };
-    const original = `${JSON.stringify(valid)}\\n{"operation":"put","record":`;
+    const original = `${JSON.stringify(valid)}\n{"operation":"put","record":`;
     await writeFile(filePath, original);
     const store = new MemoryStore({ filePath });
     await assert.rejects(store.get("recoverable"), /incomplete final event/);
