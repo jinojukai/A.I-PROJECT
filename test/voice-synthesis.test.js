@@ -4,7 +4,7 @@ import voiceModule from "../desktop/voice-synthesis.cjs";
 
 test("VoxCPM2 voice design uses the AURA anime bilingual style prompt", () => {
   const text = voiceModule.buildVoxCPMText("Xin chào! Hello!");
-  assert.match(text, /^\\(A distinctive feminine anime-inspired AI voice,/);
+  assert.match(text, /^\(A distinctive feminine anime-inspired AI voice,/);
   assert.match(text, /Vietnamese and English pronunciation/);
   assert.ok(text.endsWith("Xin chào! Hello!"));
 });
