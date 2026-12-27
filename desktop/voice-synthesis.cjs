@@ -1,5 +1,19 @@
 const DEFAULT_VOICE = "en-US-AvaMultilingualNeural";
 
+const AURA_VOXCPM_VOICE_DESCRIPTION = "A distinctive feminine anime-inspired AI voice, bright medium-high pitch, soft natural resonance, playful and intelligent personality, subtle futuristic electronic texture, expressive emotional intonation, lively but controlled rhythm, clear native-sounding Vietnamese and English pronunciation.";
+
+function validateSpeechText(text) {
+  if (typeof text !== "string" || !text.trim() || text.length > 2000) {
+    throw new TypeError("Speech text must contain 1 to 2,000 characters.");
+  }
+  return text.trim();
+}
+
+function buildVoxCPMText(text) {
+  return `(${AURA_VOXCPM_VOICE_DESCRIPTION})${validateSpeechText(text)}`;
+}
+
+
 function escapeXml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;"
@@ -28,4 +42,4 @@ function buildAzureSsml(text, voice = DEFAULT_VOICE) {
   return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-US"><voice name="${voice}"><prosody rate="+5%" pitch="+18%">${escapeXml(text.trim())}</prosody></voice></speak>`;
 }
 
-module.exports = { DEFAULT_VOICE, escapeXml, getAzureSpeechConfig, buildAzureSsml };
+module.exports = { DEFAULT_VOICE, AURA_VOXCPM_VOICE_DESCRIPTION, escapeXml, validateSpeechText, buildVoxCPMText, getAzureSpeechConfig, buildAzureSsml };
