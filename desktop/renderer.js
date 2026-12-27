@@ -12,6 +12,7 @@ const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecogni
 let recognition;
 let voiceEnabled = false;
 let recognitionActive = false;
+let currentAudio;
 let pointerEventVersion = 0;
 let agentEventVersion = 0;
 
@@ -39,26 +40,63 @@ function setPointerPermission(granted) {
   pointerPermission.classList.toggle("granted", granted);
 }
 
-function setVoiceStatus(message, listening = false) {
+function setVoiceStatus(message, speaking = false) {
   voiceStatus.textContent = message;
-  orb.classList.toggle("listening", listening);
+  orb.classList.toggle("listening", speaking);
+  orb.classList.toggle("speaking", speaking);
 }
 
-function speakText(text) {
+function localAnimeSpeech(text) {
   if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance !== "function") {
-    setVoiceStatus("Thiết bị này không hỗ trợ đọc văn bản.", false);
-    return;
+    throw new Error("Thiết bị này không hỗ trợ đọc văn bản.");
   }
-  window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = "vi-VN";
-  const vietnameseVoice = window.speechSynthesis.getVoices()
-    .find((voice) => voice.lang.toLowerCase().startsWith("vi"));
-  if (vietnameseVoice) utterance.voice = vietnameseVoice;
-  utterance.onstart = () => setVoiceStatus("AURA đang phát giọng nói…", false);
-  utterance.onend = () => setVoiceStatus("Đã phát xong giọng đọc thử.", false);
+  const vietnamese = /[ăâđêôơưáàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ]/i.test(text);
+  utterance.lang = vietnamese ? "vi-VN" : "en-US";
+  utterance.pitch = 1.22;
+  utterance.rate = 1.05;
+  const voices = window.speechSynthesis.getVoices();
+  const preferred = voices.find((voice) => voice.lang.toLowerCase().startsWith(vietnamese ? "vi" : "en"));
+  if (preferred) utterance.voice = preferred;
+  utterance.onstart = () => setVoiceStatus("AURA đang nói · giọng anime (giọng hệ thống).", true);
+  utterance.onend = () => setVoiceStatus("Đã phát xong giọng đọc.", false);
   utterance.onerror = () => setVoiceStatus("Không thể phát giọng đọc trên thiết bị này.", false);
+  window.speechSynthesis.cancel();
   window.speechSynthesis.speak(utterance);
+}
+
+async function speakText(text) {
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio = undefined;
+  }
+  window.speechSynthesis?.cancel();
+  try {
+    const result = await window.auraDesktop.speak(text);
+    if (result.available) {
+      currentAudio = new Audio(`data:${result.contentType};base64,${result.audioBase64}`);
+      currentAudio.onended = () => {
+        currentAudio = undefined;
+        setVoiceStatus("Đã phát xong giọng anime đa ngôn ngữ.", false);
+      };
+      currentAudio.onerror = () => setVoiceStatus("Không thể phát âm thanh Azure Speech.", false);
+      setVoiceStatus("AURA đang nói · Azure Neural Voice.", true);
+      await currentAudio.play();
+      return;
+    }
+    setVoiceStatus("Chưa cấu hình Azure · đang dùng giọng hệ thống.", false);
+  } catch (error) {
+    setVoiceStatus(`Azure Speech lỗi: ${error.message}. Dùng giọng hệ thống.`, false);
+  }
+  localAnimeSpeech(text);
+}
+
+function stopSpeech() {
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio = undefined;
+  }
+  window.speechSynthesis?.cancel();
 }
 
 function stopRecognition() {
@@ -84,10 +122,9 @@ function configureRecognition() {
   recognition.continuous = true;
   recognition.interimResults = true;
   recognition.maxAlternatives = 1;
-
   recognition.onstart = () => {
     recognitionActive = true;
-    setVoiceStatus("Đang nghe… hãy nói tự nhiên.", true);
+    setVoiceStatus("Đang nghe… hãy nói tiếng Việt hoặc tiếng Anh.", true);
   };
   recognition.onresult = (event) => {
     let finalText = "";
@@ -135,7 +172,7 @@ function configureRecognition() {
 
 voiceTest.addEventListener("click", async () => {
   if (voiceEnabled) await disableVoice("Micro đã tắt để thử giọng đọc.");
-  speakText("Đây là giọng đọc thử nghiệm của AURA. Mô hình hội thoại AI chưa được kết nối.");
+  await speakText("Xin chào! Mình là AURA! Ready to chat? Let's make today amazing!");
 });
 
 voiceToggle.addEventListener("click", async () => {
@@ -207,7 +244,7 @@ agentPermission.addEventListener("click", async () => {
 document.getElementById("quit").addEventListener("click", async (event) => {
   event.currentTarget.disabled = true;
   await disableVoice();
-  window.speechSynthesis?.cancel();
+  stopSpeech();
   try {
     await window.auraDesktop.quit();
   } catch (error) {
