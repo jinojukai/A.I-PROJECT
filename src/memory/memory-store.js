@@ -1,4 +1,4 @@
-import { chmod, link, mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
+import { chmod, link, mkdir, open, rename, stat, unlink } from "node:fs/promises";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 const MEMORY_KINDS = new Set(["fact", "episode", "preference", "feedback"]);
 const MAX_CONTENT_LENGTH = 10_000;
 const MAX_BACKUP_DATA_BYTES = 64 * 1024 * 1024;
+const MAX_MEMORY_LOG_BYTES = 64 * 1024 * 1024;
 const MAX_BACKUP_FILE_BYTES = 96 * 1024 * 1024;
 const MAX_TAGS = 32;
 const LOCK_TIMEOUT_MS = 10_000;
@@ -14,6 +15,39 @@ const ENCRYPTION_FORMAT = "AURA-MEMORY";
 const ENCRYPTION_VERSION = 1;
 const ENCRYPTION_ALGORITHM = "aes-256-gcm";
 const ENCRYPTION_AAD = Buffer.from("AURA-MEMORY:1", "utf8");
+
+
+async function readBoundedMemoryLog(filePath) {
+  let handle;
+  try {
+    handle = await open(filePath, "r");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+
+  try {
+    const info = await handle.stat();
+    if (info.size > MAX_MEMORY_LOG_BYTES) {
+      throw new RangeError("Memory log exceeds the maximum supported size");
+    }
+    // Read from one open handle and allow one extra byte to detect growth
+    // after fstat without ever allocating based on an untrusted larger size.
+    const buffer = Buffer.alloc(Math.min(info.size, MAX_MEMORY_LOG_BYTES) + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    if (offset > MAX_MEMORY_LOG_BYTES) {
+      throw new RangeError("Memory log exceeds the maximum supported size");
+    }
+    return buffer.subarray(0, offset);
+  } finally {
+    await handle.close();
+  }
+}
 
 function nonEmptyString(value, field, maxLength = 500) {
   if (typeof value !== "string" || !value.trim() || value.length > maxLength) {
@@ -454,13 +488,8 @@ export class MemoryStore {
     this.#records.clear();
     this.#forgotten.clear();
 
-    let contents;
-    try {
-      contents = await readFile(this.#filePath);
-    } catch (error) {
-      if (error.code === "ENOENT") return;
-      throw error;
-    }
+    const contents = await readBoundedMemoryLog(this.#filePath);
+    if (contents === null) return;
 
     // A crash can leave only the final JSONL line incomplete. Repair that
     // final fragment; corruption before the final newline remains a hard error.
