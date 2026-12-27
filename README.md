@@ -65,11 +65,11 @@ Memory search is deterministic keyword matching, not semantic/vector retrieval. 
 
 ## Voice Talk
 
-The desktop shell supports opt-in microphone recognition through the Chromium Web Speech API when available. Recognition is configured for Vietnamese; actual language detection and English accuracy depend on the Chromium speech service and environment.
+The desktop shell supports opt-in microphone recognition through the Chromium Web Speech API when available. Recognition can be switched between Vietnamese and English in the widget; it does not automatically detect both at once. Actual recognition accuracy depends on the Chromium speech service and environment.
 
 ### Anime-inspired bilingual speech output
 
-AURA can use Azure Speech Text-to-Speech with the multilingual `en-US-AvaMultilingualNeural` voice. The voice supports Vietnamese and English, while SSML prosody raises pitch and slightly increases speaking rate for a youthful, anime-inspired presentation. This is a style direction, not a clone of any real person's voice. The same voice identity is used for both languages; exact pronunciation and language detection are provided by Azure.
+AURA can use Azure Speech Text-to-Speech with the multilingual `en-US-AvaMultilingualNeural` voice. The voice supports Vietnamese and English, while SSML prosody raises pitch and slightly increases speaking rate for a youthful, anime-inspired presentation. This is a style direction, not a clone of any real person's voice. The same voice identity is used for both languages; Azure's multilingual voice can auto-detect the spoken language in text submitted for synthesis. Microphone recognition currently requires the user to select Vietnamese or English manually.
 
 Configure these environment variables before launching AURA:
 
