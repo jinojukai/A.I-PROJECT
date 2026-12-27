@@ -34,7 +34,8 @@ button.pointer-permission {
   -webkit-app-region: no-drag;
 }
 button.pointer-permission:hover { background: #2b3d5d; }
-button.agent-permission { margin-top: 5px; }\nbutton.pointer-permission.granted {
+button.agent-permission { margin-top: 5px; }
+button.pointer-permission.granted {
   border-color: #397b67; background: #183b35; color: #9ce7ca;
 }
 [hidden] { display: none !important; }
