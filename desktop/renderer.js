@@ -2,6 +2,15 @@ const toggle = document.getElementById("toggle");
 const hint = document.getElementById("hint");
 const pointerPermission = document.getElementById("pointer-permission");
 const agentPermission = document.getElementById("agent-permission");
+const voicePanel = document.getElementById("voice-panel");
+const voiceToggle = document.getElementById("voice-toggle");
+const voiceStatus = document.getElementById("voice-status");
+const transcript = document.getElementById("transcript");
+const orb = document.getElementById("orb");
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition;
+let voiceEnabled = false;
+let recognitionActive = false;
 let pointerEventVersion = 0;
 let agentEventVersion = 0;
 
@@ -10,6 +19,7 @@ function setExpanded(expanded) {
   toggle.title = expanded ? "Thu gọn cửa sổ" : "Mở rộng cửa sổ";
   toggle.setAttribute("aria-label", toggle.title);
   hint.hidden = !expanded;
+  voicePanel.hidden = !expanded;
   pointerPermission.hidden = !expanded;
   agentPermission.hidden = !expanded;
 }
@@ -26,10 +36,116 @@ function setPointerPermission(granted) {
   pointerPermission.textContent = granted ? "Thu hồi quyền điều khiển chuột" : "Cấp quyền điều khiển chuột";
   pointerPermission.setAttribute("aria-pressed", String(granted));
   pointerPermission.classList.toggle("granted", granted);
-  hint.textContent = granted
-    ? "Đã cấp quyền 60 giây · AI agent chưa kết nối"
-    : "Chưa cấp quyền chuột · AI agent chưa kết nối";
 }
+
+function setVoiceStatus(message, listening = false) {
+  voiceStatus.textContent = message;
+  orb.classList.toggle("listening", listening);
+}
+
+function stopRecognition() {
+  if (!recognition) return;
+  try { recognition.stop(); } catch {}
+}
+
+async function disableVoice(message = "Voice Talk đã tắt") {
+  voiceEnabled = false;
+  voiceToggle.disabled = true;
+  stopRecognition();
+  try { await window.auraDesktop.setMicrophoneConsent(false); } catch {}
+  voiceToggle.textContent = "Bật Voice Talk";
+  voiceToggle.setAttribute("aria-pressed", "false");
+  setVoiceStatus(message, false);
+  voiceToggle.disabled = false;
+}
+
+function configureRecognition() {
+  if (!SpeechRecognition) return false;
+  recognition = new SpeechRecognition();
+  recognition.lang = "vi-VN";
+  recognition.continuous = true;
+  recognition.interimResults = true;
+  recognition.maxAlternatives = 1;
+
+  recognition.onstart = () => {
+    recognitionActive = true;
+    setVoiceStatus("Đang nghe… hãy nói tự nhiên.", true);
+  };
+  recognition.onresult = (event) => {
+    let finalText = "";
+    let interimText = "";
+    for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      const part = event.results[i][0]?.transcript || "";
+      if (event.results[i].isFinal) finalText += part;
+      else interimText += part;
+    }
+    if (finalText) {
+      transcript.textContent = finalText.trim();
+      // No model is connected yet: do not invent an AI answer or send audio/text
+      // to a backend. The recognized words remain visible for review.
+      setVoiceStatus("Đã nhận giọng nói · mô hình hội thoại chưa kết nối.", false);
+    } else if (interimText) {
+      transcript.textContent = interimText;
+      setVoiceStatus("Đang nhận dạng…", true);
+    }
+  };
+  recognition.onerror = (event) => {
+    const messages = {
+      "not-allowed": "Micro chưa được cấp quyền.",
+      "service-not-allowed": "Dịch vụ nhận dạng giọng nói không được phép.",
+      "no-speech": "Chưa phát hiện giọng nói.",
+      "network": "Dịch vụ nhận dạng cần mạng hoặc hiện không khả dụng."
+    };
+    setVoiceStatus(messages[event.error] || `Lỗi nhận dạng: ${event.error}`, false);
+    if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+      void disableVoice(messages[event.error]);
+    }
+  };
+  recognition.onend = () => {
+    recognitionActive = false;
+    if (voiceEnabled) {
+      // Restart only while the user has explicitly left Voice Talk enabled.
+      window.setTimeout(() => {
+        if (!voiceEnabled || recognitionActive) return;
+        try { recognition.start(); } catch {
+          setVoiceStatus("Không thể tiếp tục nhận dạng giọng nói.", false);
+        }
+      }, 250);
+    } else {
+      setVoiceStatus("Voice Talk đã tắt.", false);
+    }
+  };
+  return true;
+}
+
+voiceToggle.addEventListener("click", async () => {
+  if (voiceEnabled) {
+    await disableVoice();
+    return;
+  }
+  if (!SpeechRecognition) {
+    setVoiceStatus("Bản Electron này không hỗ trợ Speech Recognition.", false);
+    return;
+  }
+  voiceToggle.disabled = true;
+  try {
+    await window.auraDesktop.setMicrophoneConsent(true);
+    if (!recognition && !configureRecognition()) throw new Error("Không thể khởi tạo nhận dạng giọng nói.");
+    voiceEnabled = true;
+    voiceToggle.textContent = "Tắt Voice Talk";
+    voiceToggle.setAttribute("aria-pressed", "true");
+    transcript.textContent = "Đang chờ giọng nói…";
+    recognition.start();
+  } catch (error) {
+    voiceEnabled = false;
+    try { await window.auraDesktop.setMicrophoneConsent(false); } catch {}
+    setVoiceStatus(error.message || "Không thể bật micro.", false);
+    voiceToggle.textContent = "Bật Voice Talk";
+    voiceToggle.setAttribute("aria-pressed", "false");
+  } finally {
+    voiceToggle.disabled = false;
+  }
+});
 
 toggle.addEventListener("click", async () => {
   toggle.disabled = true;
@@ -70,6 +186,7 @@ agentPermission.addEventListener("click", async () => {
 
 document.getElementById("quit").addEventListener("click", async (event) => {
   event.currentTarget.disabled = true;
+  await disableVoice();
   try {
     await window.auraDesktop.quit();
   } catch (error) {
@@ -78,8 +195,6 @@ document.getElementById("quit").addEventListener("click", async (event) => {
   }
 });
 
-// Subscribe before requesting the snapshot. Event versions prevent a delayed
-// snapshot response from overwriting a newer permission-change notification.
 window.auraDesktop.onAgentPermissionChanged((enabled) => {
   agentEventVersion += 1;
   setAgentPermission(enabled);
@@ -98,12 +213,8 @@ const pointerVersionAtRequest = pointerEventVersion;
 const agentVersionAtRequest = agentEventVersion;
 window.auraDesktop.getState().then((state) => {
   setExpanded(state.expanded);
-  if (pointerEventVersion === pointerVersionAtRequest) {
-    setPointerPermission(state.pointerPermission);
-  }
-  if (agentEventVersion === agentVersionAtRequest) {
-    setAgentPermission(state.agentPermission);
-  }
+  if (pointerEventVersion === pointerVersionAtRequest) setPointerPermission(state.pointerPermission);
+  if (agentEventVersion === agentVersionAtRequest) setAgentPermission(state.agentPermission);
 }).catch((error) => {
   hint.textContent = error.message || "Không thể đồng bộ trạng thái AURA.";
 });
