@@ -1,6 +1,9 @@
 name: AURA Android Voice Test APK
 
 on:
+  push:
+    branches:
+      - rewrite/aura-v2-foundation
   workflow_dispatch:
 
 permissions:
