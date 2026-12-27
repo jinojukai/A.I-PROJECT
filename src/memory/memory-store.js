@@ -2,6 +2,9 @@ import { chmod, link, mkdir, open, rename, stat, unlink } from "node:fs/promises
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
+import windowsAclModule from "../../desktop/windows-acl.cjs";
+
+const { secureWindowsFile } = windowsAclModule;
 
 const MEMORY_KINDS = new Set(["fact", "episode", "preference", "feedback"]);
 const MAX_CONTENT_LENGTH = 10_000;
@@ -642,6 +645,7 @@ export class MemoryStore {
     await mkdir(dirname(this.#keyPath), { recursive: true });
 
     try {
+      await secureWindowsFile(this.#keyPath);
       const existing = await readMemoryKey(this.#keyPath);
       this.#key = existing;
       if (process.platform !== "win32") await chmod(this.#keyPath, 0o600);
@@ -675,9 +679,13 @@ export class MemoryStore {
       handle = await open(this.#keyPath, "wx", 0o600);
       await handle.writeFile(generated);
       await handle.sync();
+      await handle.close();
+      handle = undefined;
+      await secureWindowsFile(this.#keyPath);
       this.#key = generated;
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
+      await secureWindowsFile(this.#keyPath);
       const existing = await readMemoryKey(this.#keyPath);
       this.#key = existing;
     } finally {
