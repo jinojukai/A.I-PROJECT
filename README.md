@@ -67,21 +67,31 @@ Memory search is deterministic keyword matching, not semantic/vector retrieval. 
 
 The desktop shell supports opt-in microphone recognition through the Chromium Web Speech API when available. Recognition can be switched between Vietnamese and English in the widget; it does not automatically detect both at once. Actual recognition accuracy depends on the Chromium speech service and environment.
 
-### Anime-inspired bilingual speech output
+### AURA Anime Voice V1 — VoxCPM2
 
-AURA can use Azure Speech Text-to-Speech with the multilingual `en-US-AvaMultilingualNeural` voice. The voice supports Vietnamese and English, while SSML prosody raises pitch and slightly increases speaking rate for a youthful, anime-inspired presentation. This is a style direction, not a clone of any real person's voice. The same voice identity is used for both languages; Azure's multilingual voice can auto-detect the spoken language in text submitted for synthesis. Microphone recognition currently requires the user to select Vietnamese or English manually.
+Speech output now prefers a locally hosted VoxCPM2 service. The voice-design instruction combines a bright anime-inspired feminine timbre, medium-high pitch, soft resonance, playful/intelligent delivery, subtle futuristic texture, and Vietnamese/English pronunciation. This is an original style description, not a reproduction or clone of a real person's voice.
 
-Configure these environment variables before launching AURA:
+The Electron main process sends only the text to `http://127.0.0.1:8765/synthesize`. The local service binds to loopback, loads `openbmb/VoxCPM2` once, applies the fixed AURA voice-design prompt, and returns WAV audio. No microphone audio or voice reference is sent to this service. Requests are capped at 2,000 text characters and returned audio is capped at 24 MiB in Electron.
 
-- `AZURE_SPEECH_KEY`: key for your Azure Speech resource.
-- `AZURE_SPEECH_REGION`: resource region, such as `southeastasia`.
-- `AURA_AZURE_TTS_VOICE`: optional voice override; defaults to `en-US-AvaMultilingualNeural`.
+#### Start the local VoxCPM2 service
 
-Keep the key private. It is read only by Electron's main process and is never exposed through the renderer bridge or committed to the repository. Speech text is sent to Azure only when Azure credentials are configured and a user activates speech output. Azure is an online service and its own service terms/privacy settings apply.
+Requirements follow the upstream VoxCPM2 installation guidance: Python 3.10–3.12, a compatible PyTorch installation (CUDA 12+ for supported NVIDIA GPU setups), and enough memory/storage for the model. CPU/MPS support depends on the installed PyTorch/device combination and may be much slower.
 
-Without Azure credentials, AURA falls back to the operating system's speech synthesis with a higher pitch and language selection based on the text. The fallback voice and bilingual quality depend on installed system voices. No audio is written to disk.
+1. Create and activate a Python virtual environment.
+2. Install PyTorch appropriate for the computer from the official PyTorch installation selector.
+3. Install the service requirements: `python -m pip install -r voice-server/requirements.txt`.
+4. Start the local service with `npm run voice:server`. The first start downloads the model weights; subsequent starts reuse the local cache.
+5. Open AURA and choose **Nghe thử giọng AURA**.
 
-Voice Talk is not yet connected to an AI conversational model. It can recognize speech and speak the provided test phrase, but it does not yet generate answers to user utterances.
+The service listens only on `127.0.0.1:8765`; it is not exposed to the local network. Stop the Python process to release the model memory.
+
+#### Fallbacks
+
+If VoxCPM2 is not running or synthesis fails, AURA tries Azure Speech when `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` are configured. Otherwise it uses the operating system's speech synthesis. Azure credentials remain in the Electron main process and are not exposed to the renderer. Azure is an online service and its own terms/privacy settings apply.
+
+The current local service is an optional development/runtime component and is not bundled with the Windows installer yet. The installer still needs a separate packaging and first-run setup design for Python, PyTorch, and model weights.
+
+Voice Talk is not yet connected to an AI conversational model. It can recognize speech and synthesize a test phrase, but it does not generate answers to user utterances.
 
 ## Development
 
