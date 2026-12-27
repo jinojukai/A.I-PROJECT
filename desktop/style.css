@@ -43,6 +43,13 @@ button.agent-permission { margin-top: 5px; }
 button.pointer-permission.granted { border-color: #397b67; background: #183b35; color: #9ce7ca; }
 .voice-panel { margin-top: 8px; -webkit-app-region: no-drag; }
 .voice-heading { color: #d7b7ff; font-size: 9px; font-weight: 700; letter-spacing: 1px; }
+.language-label { display: block; margin-top: 6px; color: #9fb5d6; font-size: 9px; }
+select {
+  width: 100%; height: 25px; margin-top: 3px; padding: 0 7px;
+  border: 1px solid #425477; border-radius: 6px; background: #172238;
+  color: #eaf1ff; font: 10px "Segoe UI", sans-serif;
+  -webkit-app-region: no-drag;
+}
 .voice-status { margin-top: 4px; color: #9fb5d6; font-size: 10px; }
 .transcript {
   height: 58px; overflow-y: auto; margin-top: 6px; padding: 7px;
