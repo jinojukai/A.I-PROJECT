@@ -561,7 +561,7 @@ export class MemoryStore {
       try {
         JSON.parse(tail);
       } catch {
-        throw new Error(`Memory log is corrupt at line ${lastNewline < 0 ? 1 : contents.subarray(0, lastNewline).toString("utf8").split("\\n").length + 1}: incomplete final event; file was preserved for manual recovery`);
+        throw new Error(`Memory log is corrupt at line ${lastNewline < 0 ? 1 : contents.subarray(0, lastNewline).toString("utf8").split("\n").length + 1}: incomplete final event; file was preserved for manual recovery`);
       }
       if (contents.length >= MAX_MEMORY_LOG_BYTES) {
         throw new RangeError("Memory log would exceed the maximum supported size during recovery");
