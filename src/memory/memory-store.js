@@ -437,7 +437,10 @@ export class MemoryStore {
     });
   }
 
-  /** Return chronological revisions for an active memory. Forgotten memories expose no history. */
+  /**
+   * Return chronological revisions, including memories hidden by a forget
+   * tombstone. A tombstone affects active recall only; it never erases history.
+   */
   async history(id, { limit = 100 } = {}) {
     await this.#load();
     nonEmptyString(id, "id", 100);
@@ -446,7 +449,6 @@ export class MemoryStore {
     }
     return this.#withFileLock(async () => {
       await this.#reload();
-      if (this.#forgotten.has(id)) return [];
       return (this.#history.get(id) ?? []).slice(-limit).map(copy);
     });
   }
