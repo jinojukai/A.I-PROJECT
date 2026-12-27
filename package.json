@@ -10,6 +10,6 @@
   "scripts": {
     "test": "node --test",
     "test:watch": "node --test --watch",
-    "check": "node --check src/core/event-bus.js && node --check src/core/cognitive-scheduler.js && node --check src/core/approval-gate.js && node --check src/memory/aura-memory.js && node --check src/memory/memory-intelligence.js && node --check src/memory/memory-store.js"
+    "check": "node --check src/core/event-bus.js && node --check src/core/cognitive-scheduler.js && node --check src/core/approval-gate.js && node --check src/memory/aura-memory.js && node --check src/memory/memory-intelligence.js && node --check src/memory/memory-store.js && node --check scripts/restore-memory.js"
   }
 }
