@@ -1,74 +1,80 @@
 /**
- * Event-driven scheduler: modules run only for explicitly submitted events.
- * Events are processed sequentially in submission order; there is no
- * background polling loop.
+ * FIFO event processor. It has no polling loop and starts work only when
+ * process() is called. A failed handler rejects only its own task.
  */
 export class CognitiveScheduler {
   #handlers = new Map();
   #queue = [];
-  #processing = false;
+  #running = false;
+  #closed = false;
 
-  register(eventType, handler) {
-    if (typeof eventType !== "string" || !eventType.trim()) {
-      throw new TypeError("eventType must be a non-empty string");
-    }
-    if (typeof handler !== "function") {
-      throw new TypeError("handler must be a function");
-    }
-    if (this.#handlers.has(eventType)) {
-      throw new Error(`A handler is already registered for "${eventType}"`);
-    }
-    // Store a unique wrapper so even re-registering the same function creates
-    // a distinct subscription identity.
-    const registration = (event) => handler(event);
-    this.#handlers.set(eventType, registration);
-    // A stale disposer must not remove a newer registration.
+  register(type, handler) {
+    if (typeof type !== "string" || !type.trim()) throw new TypeError("type must be a non-empty string");
+    if (typeof handler !== "function") throw new TypeError("handler must be a function");
+    if (this.#closed) throw new Error("scheduler is closed");
+    if (this.#handlers.has(type)) throw new Error(`handler already registered for "${type}"`);
+
+    const registration = { handler };
+    this.#handlers.set(type, registration);
     return () => {
-      if (this.#handlers.get(eventType) !== registration) return false;
-      return this.#handlers.delete(eventType);
+      if (this.#handlers.get(type) !== registration) return false;
+      return this.#handlers.delete(type);
     };
   }
 
   process(event) {
+    if (this.#closed) return Promise.reject(new Error("scheduler is closed"));
     if (!event || typeof event !== "object" || Array.isArray(event)
       || typeof event.type !== "string" || !event.type.trim()) {
       return Promise.reject(new TypeError("event.type must be a non-empty string"));
     }
+    let snapshot;
+    try {
+      snapshot = structuredClone(event);
+    } catch {
+      return Promise.reject(new TypeError("event must contain structured-cloneable data"));
+    }
 
-    // Snapshot the top-level event so changing event.type after submission
-    // cannot redirect an item that is already waiting in the queue.
-    const queuedEvent = { ...event };
     return new Promise((resolve, reject) => {
-      this.#queue.push({ event: queuedEvent, resolve, reject });
+      this.#queue.push({ event: snapshot, resolve, reject });
       void this.#drain();
     });
   }
 
+  close({ rejectPending = true } = {}) {
+    this.#closed = true;
+    if (rejectPending) {
+      const error = new Error("scheduler closed before event processing");
+      for (const item of this.#queue.splice(0)) item.reject(error);
+    }
+    this.#handlers.clear();
+  }
+
+  get pendingCount() {
+    return this.#queue.length + Number(this.#running);
+  }
+
   async #drain() {
-    if (this.#processing) return;
-    this.#processing = true;
-
+    if (this.#running) return;
+    this.#running = true;
     try {
-      while (this.#queue.length > 0) {
+      while (this.#queue.length) {
         const item = this.#queue.shift();
-        const handler = this.#handlers.get(item.event.type);
-
-        if (!handler) {
+        const registration = this.#handlers.get(item.event.type);
+        if (!registration) {
           item.resolve({ handled: false, reason: "No handler registered" });
           continue;
         }
-
         try {
-          const output = await handler(item.event);
+          const output = await registration.handler(item.event);
           item.resolve({ handled: true, output });
         } catch (error) {
           item.reject(error);
         }
       }
     } finally {
-      this.#processing = false;
-      // Defensive restart if work was queued while the drain was finishing.
-      if (this.#queue.length > 0) void this.#drain();
+      this.#running = false;
+      if (this.#queue.length) void this.#drain();
     }
   }
 }
