@@ -3,6 +3,7 @@ contextBridge.exposeInMainWorld("auraDesktop", {
   getState: () => ipcRenderer.invoke("aura:get-state"),
   toggleSize: () => ipcRenderer.invoke("aura:toggle-size"),
   quit: () => ipcRenderer.invoke("aura:quit"),
+  setMicrophoneConsent: (enabled) => ipcRenderer.invoke("aura:microphone-consent", enabled),
   setPointerPermission: (enabled) => ipcRenderer.invoke("aura:pointer-permission", enabled),
   setAgentPermission: (enabled) => ipcRenderer.invoke("aura:agent-permission", enabled),
   movePointer: (x, y) => ipcRenderer.invoke("aura:move-pointer", { x, y }),
