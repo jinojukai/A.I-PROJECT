@@ -26,11 +26,25 @@ function planPhysicalPath(startPoint, targetPoint, maxStep) {
   const dx = targetPoint.x - startPoint.x;
   const dy = targetPoint.y - startPoint.y;
   const distance = Math.hypot(dx, dy);
-  const count = Math.max(1, Math.ceil(distance / maxStep));
-  return Array.from({ length: count }, (_, index) => ({
-    x: Math.round(startPoint.x + dx * (index + 1) / count),
-    y: Math.round(startPoint.y + dy * (index + 1) / count)
-  }));
+  let count = Math.max(1, Math.ceil(distance / maxStep));
+
+  // Rounding interpolated coordinates can make an actual segment slightly
+  // longer than the ideal segment. Increase the subdivision count until the
+  // integer coordinates we will really send are all within the hard limit.
+  while (true) {
+    const points = Array.from({ length: count }, (_, index) => ({
+      x: Math.round(startPoint.x + dx * (index + 1) / count),
+      y: Math.round(startPoint.y + dy * (index + 1) / count)
+    }));
+    let previous = startPoint;
+    const safe = points.every((point) => {
+      const valid = Math.hypot(point.x - previous.x, point.y - previous.y) <= maxStep;
+      previous = point;
+      return valid;
+    });
+    if (safe) return points;
+    count += 1;
+  }
 }
 
 function validatePhysicalStep(targetPoint, currentPoint, maxStep) {
