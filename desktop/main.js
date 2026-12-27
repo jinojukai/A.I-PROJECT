@@ -4,8 +4,10 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import permissionStateModule from "./permission-state.cjs";
+import pointerCoordinatesModule from "./pointer-coordinates.cjs";
 
 const { createPermissionState } = permissionStateModule;
+const { validateDipTarget } = pointerCoordinatesModule;
 const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const indexUrl = pathToFileURL(path.join(here, "index.html")).href;
@@ -109,15 +111,11 @@ async function movePointer(event, target, fromAgent = false) {
   if (fromAgent && !permissions.isActive("agent")) throw new Error("AI Agent chưa được cấp quyền.");
   if (!permissions.isActive("pointer")) throw new Error("Chưa được cấp quyền điều khiển con trỏ.");
   if (process.platform !== "win32") throw new Error("Điều khiển con trỏ hiện chỉ hỗ trợ Windows.");
-  const x = target?.x;
-  const y = target?.y;
-  if (!Number.isInteger(x) || !Number.isInteger(y)) throw new Error("Tọa độ phải là số nguyên.");
-
   const display = screen.getPrimaryDisplay();
-  const { x: left, y: top, width, height } = display.bounds;
-  if (x < left || y < top || x >= left + width || y >= top + height) {
-    throw new Error("Tọa độ nằm ngoài màn hình chính.");
-  }
+  // Electron exposes display coordinates in DIP; Win32 SetCursorPos expects physical pixels.
+  const physicalPoint = validateDipTarget(target, display.bounds, screen);
+  const x = target.x;
+  const y = target.y;
 
   const now = Date.now();
   if (now - lastPointerMoveAt < POINTER_MIN_INTERVAL_MS) {
@@ -131,7 +129,7 @@ async function movePointer(event, target, fromAgent = false) {
   // Coordinates are validated integers; no user-provided text enters this PowerShell script.
   const script = [
     "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class AuraCursor { [DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int X, int Y); }'",
-    `[AuraCursor]::SetCursorPos(${x}, ${y}) | Out-Null`
+    `[AuraCursor]::SetCursorPos(${physicalPoint.x}, ${physicalPoint.y}) | Out-Null`
   ].join("; ");
   lastPointerMoveAt = now;
   await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
