@@ -49,11 +49,18 @@ test("Windows key ACL fails closed if account identity cannot be determined", as
   }), /determine the current Windows account/);
 });
 
-test("pointer movement limit is enforced in physical pixels after DPI scaling", () => {
+test("pointer movement limit uses Euclidean distance, including diagonal movement", () => {
+  // Each axis is individually below 250, but the diagonal distance exceeds it.
   assert.throws(() => pointerModule.validatePhysicalStep(
-    { x: 375, y: 120 }, { x: 0, y: 0 }, 250
+    { x: 200, y: 200 }, { x: 0, y: 0 }, 250
   ), /250 pixel vật lý/);
   assert.doesNotThrow(() => pointerModule.validatePhysicalStep(
-    { x: 250, y: 120 }, { x: 0, y: 0 }, 250
+    { x: 150, y: 150 }, { x: 0, y: 0 }, 250
   ));
+  assert.doesNotThrow(() => pointerModule.validatePhysicalStep(
+    { x: 250, y: 0 }, { x: 0, y: 0 }, 250
+  ));
+  assert.throws(() => pointerModule.validatePhysicalStep(
+    { x: 251, y: 0 }, { x: 0, y: 0 }, 250
+  ), /250 pixel vật lý/);
 });
