@@ -1,7 +1,8 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryStore } from "../src/memory/memory-store.js";
@@ -467,6 +468,93 @@ test("MemoryStore rejects a backup whose contents fail checksum verification", a
     await assert.rejects(MemoryStore.restoreBackup({
       backupPath, filePath: restoredPath, keyFilePath: filePath + ".key"
     }), /checksum verification failed/);
+    await assert.rejects(readFile(restoredPath), { code: "ENOENT" });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+
+test("MemoryStore rejects a backup with recomputed checksum but invalid AES-GCM ciphertext", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "aura-memory-backup-forged-"));
+  const filePath = join(directory, "memory.jsonl");
+  const backupPath = join(directory, "memory.backup.json");
+  const restoredPath = join(directory, "restored.jsonl");
+  try {
+    const store = new MemoryStore({ filePath });
+    await store.remember({ kind: "fact", content: "authenticated restore", source: "test" });
+    await store.createBackup(backupPath);
+    const manifest = JSON.parse(await readFile(backupPath, "utf8"));
+    const encryptedLog = Buffer.from(manifest.data, "base64");
+    const envelope = JSON.parse(encryptedLog.toString("utf8"));
+    const ciphertext = Buffer.from(envelope.ciphertext, "base64");
+    ciphertext[0] ^= 1;
+    envelope.ciphertext = ciphertext.toString("base64");
+    const forgedLog = Buffer.from(JSON.stringify(envelope) + String.fromCharCode(10), "utf8");
+    manifest.data = forgedLog.toString("base64");
+    manifest.sha256 = createHash("sha256").update(forgedLog).digest("hex");
+    await writeFile(backupPath, JSON.stringify(manifest));
+    await assert.rejects(MemoryStore.restoreBackup({
+      backupPath, filePath: restoredPath, keyFilePath: filePath + ".key"
+    }), /authentication.*decryption failed/);
+    await assert.rejects(readFile(restoredPath), { code: "ENOENT" });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("MemoryStore rejects an oversized memory log before replaying it", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "aura-memory-log-large-"));
+  const filePath = join(directory, "memory.jsonl");
+  const backupPath = join(directory, "memory.backup.json");
+  try {
+    const handle = await open(filePath, "w");
+    await handle.truncate(64 * 1024 * 1024 + 1);
+    await handle.close();
+    const store = new MemoryStore({ filePath });
+    await assert.rejects(store.createBackup(backupPath), /exceeds the maximum supported backup size/);
+    await assert.rejects(readFile(backupPath), { code: "ENOENT" });
+    // The size guard runs before initialization and must not create a key.
+    await assert.rejects(readFile(filePath + ".key"), { code: "ENOENT" });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("MemoryStore rejects oversized backup files before parsing", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "aura-memory-backup-large-"));
+  const backupPath = join(directory, "oversized.backup.json");
+  const restoredPath = join(directory, "restored.jsonl");
+  try {
+    const handle = await open(backupPath, "w");
+    await handle.truncate(96 * 1024 * 1024 + 1);
+    await handle.close();
+    await assert.rejects(MemoryStore.restoreBackup({
+      backupPath, filePath: restoredPath, keyFilePath: join(directory, "missing.key")
+    }), /exceeds the maximum supported size/);
+    await assert.rejects(readFile(restoredPath), { code: "ENOENT" });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("MemoryStore rejects key files that are not exactly 32 bytes", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "aura-memory-key-size-"));
+  const filePath = join(directory, "memory.jsonl");
+  const backupPath = join(directory, "memory.backup.json");
+  const restoredPath = join(directory, "restored.jsonl");
+  const keyPath = filePath + ".key";
+  try {
+    const store = new MemoryStore({ filePath });
+    await store.remember({ kind: "fact", content: "key size validation", source: "test" });
+    await store.createBackup(backupPath);
+
+    await writeFile(keyPath, Buffer.alloc(33));
+    await assert.rejects(new MemoryStore({ filePath }).list(),
+      /Memory encryption key must be exactly 32 bytes/);
+    await assert.rejects(MemoryStore.restoreBackup({
+      backupPath, filePath: restoredPath, keyFilePath: keyPath
+    }), /Memory encryption key must be exactly 32 bytes/);
     await assert.rejects(readFile(restoredPath), { code: "ENOENT" });
   } finally {
     await rm(directory, { recursive: true, force: true });
