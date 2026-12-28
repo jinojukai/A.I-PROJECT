@@ -1,0 +1,84 @@
+name: AURA Voice Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      text:
+        description: "Text to speak (Vietnamese and/or English, up to 2,000 characters)"
+        required: true
+        type: string
+        default: "Xin chào! Mình là AURA. Hôm nay chúng ta cùng khám phá một điều thú vị nhé. Hello! I'm AURA, your friendly AI companion."
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aura-voice-test-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  synthesize:
+    name: Generate VoxCPM2 WAV
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install VoxCPM2 dependencies
+        run: python -m pip install "voxcpm==2.0.3" "soundfile>=0.12,<1"
+
+      - name: Generate WAV
+        env:
+          AURA_TEST_TEXT: ${{ inputs.text }}
+          HF_HOME: ${{ runner.temp }}/huggingface
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import soundfile as sf
+          from voxcpm import VoxCPM
+
+          description = (
+              "A distinctive feminine anime-inspired AI voice, bright medium-high pitch, "
+              "soft natural resonance, playful and intelligent personality, subtle "
+              "futuristic electronic texture, expressive emotional intonation, lively "
+              "but controlled rhythm, clear native-sounding Vietnamese and English pronunciation."
+          )
+          text = os.environ.get("AURA_TEST_TEXT", "").strip()
+          if not text or len(text) > 2000:
+              raise SystemExit("AURA_TEST_TEXT must contain 1 to 2,000 characters.")
+
+          print("Loading openbmb/VoxCPM2 on CPU...")
+          model = VoxCPM.from_pretrained("openbmb/VoxCPM2", load_denoiser=False)
+          print("Generating AURA voice sample...")
+          audio = model.generate(
+              text=f"({description}){text}",
+              cfg_value=2.0,
+              inference_timesteps=10,
+              seed=42,
+          )
+
+          output = Path("artifacts/aura-voice-test.wav")
+          output.parent.mkdir(parents=True, exist_ok=True)
+          sf.write(str(output), audio, model.tts_model.sample_rate, subtype="PCM_16")
+          info = sf.info(str(output))
+          if info.frames <= 0 or info.samplerate <= 0:
+              raise RuntimeError("Generated WAV failed validation.")
+          print(f"Saved {output} ({info.duration:.2f}s, {info.samplerate} Hz)")
+          PY
+
+      - name: Upload voice sample
+        uses: actions/upload-artifact@v4
+        with:
+          name: aura-voice-test
+          path: artifacts/aura-voice-test.wav
+          if-no-files-found: error
+          retention-days: 7
